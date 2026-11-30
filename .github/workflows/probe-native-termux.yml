@@ -152,17 +152,36 @@ jobs:
           done
           ls -l "$ROOT/lib/julia/libm.so" "$ROOT/lib/libm.so"
 
-      - name: Seed General for the offline Bionic smoke
+      - name: Let the Bionic precompile resolve its registry hosts
         shell: bash
         run: |
           set -euo pipefail
-          registry="$RUNNER_TEMP/julia-smoke-general"
-          if [ ! -d "$registry" ]; then
-            GIT_TERMINAL_PROMPT=0 /usr/bin/git clone --depth 1 --quiet \
-              https://github.com/JuliaRegistries/General.git \
-              "$registry"
-          fi
-          ls -ld "$registry"
+          ROOT=/data/data/com.termux/files/usr
+          hosts="$ROOT/etc/hosts"
+          mkdir -p "$(dirname "$hosts")"
+          touch "$hosts"
+          for hostname in github.com pkg.julialang.org; do
+            mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
+            [ "${#ips[@]}" -gt 0 ] || { echo "host resolver returned no IPv4 address for $hostname" >&2; exit 1; }
+            for ip in "${ips[@]}"; do
+              if ! awk -v ip="$ip" -v hostname="$hostname" \
+                  '$1 == ip { for (i = 2; i <= NF; i++) if ($i == hostname) found=1 } END { exit !found }' \
+                  "$hosts"; then
+                printf '%s %s\n' "$ip" "$hostname" >> "$hosts"
+              fi
+            done
+          done
+          cat "$hosts"
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          "$PREFIX/bin/python" - <<'PY'
+          import socket
+          for name in ("github.com", "pkg.julialang.org"):
+              print(name, "->", socket.gethostbyname(name))
+          PY
+          GIT_TERMINAL_PROMPT=0 "$PREFIX/bin/git" \
+            ls-remote https://github.com/JuliaRegistries/General.git HEAD
 
       - name: Download and verify the r3 bundle
         shell: bash
@@ -190,7 +209,6 @@ jobs:
           TCR_RSS_LIMIT_MB: 1792
           TCR_MIN_RAM_MB: 512
           TCR_NICE: 19
-          JULIA_PKG_OFFLINE: true
           SMOKE_KEEP: 1
         run: |
           set -euo pipefail
@@ -198,7 +216,6 @@ jobs:
           . "$HOME/.termux-builder-env.sh"
           set +o allexport
           export SMOKE_DF="$TERMUX_BUILDER_HOSTBIN/df"
-          export SMOKE_GENERAL_REGISTRY="$RUNNER_TEMP/julia-smoke-general"
           "$PREFIX/bin/bash" scripts/device-smoke.sh \
             "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
             --runtests

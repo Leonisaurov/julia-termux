@@ -68,18 +68,6 @@ export JULIA_DEPOT_PATH="$WORK/depot:$PREFIX/share/julia"
 export JULIA_COMPILED_CACHE_PATH="$WORK/cache"
 export TMPDIR="$WORK"
 mkdir -p "$WORK/depot" "$JULIA_COMPILED_CACHE_PATH"
-if [ -n "${SMOKE_GENERAL_REGISTRY:-}" ]; then
-	if [ ! -f "$SMOKE_GENERAL_REGISTRY/Registry.toml" ]; then
-		echo "SMOKE_GENERAL_REGISTRY has no Registry.toml: $SMOKE_GENERAL_REGISTRY" >&2
-		exit 1
-	fi
-	mkdir -p "$WORK/depot/registries"
-	cp -a "$SMOKE_GENERAL_REGISTRY" "$WORK/depot/registries/General"
-	[ -f "$WORK/depot/registries/General/Registry.toml" ] || {
-		echo "failed to seed General into the smoke depot" >&2
-		exit 1
-	}
-fi
 
 # Keep every Julia process in this smoke low priority and bounded. The defaults
 # leave headroom for Termux and other apps; users can raise them for larger
