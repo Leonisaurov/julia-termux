@@ -163,7 +163,9 @@ jobs:
           touch "$hosts"
           sudo mkdir -p /system/etc
           sudo touch "$system_hosts"
-          for hostname in github.com pkg.julialang.org; do
+          # pkg.julialang.org redirects to a regional endpoint; Bionic does not
+          # inherit the runner's DNS, so include the redirect target too.
+          for hostname in github.com pkg.julialang.org us-east.pkg.julialang.org; do
             mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
             [ "${#ips[@]}" -gt 0 ] || { echo "host resolver returned no IPv4 address for $hostname" >&2; exit 1; }
             for ip in "${ips[@]}"; do
@@ -186,7 +188,7 @@ jobs:
           set +o allexport
           "$PREFIX/bin/python" - <<'PY'
           import socket
-          for name in ("github.com", "pkg.julialang.org"):
+          for name in ("github.com", "pkg.julialang.org", "us-east.pkg.julialang.org"):
               print(name, "->", socket.gethostbyname(name))
           PY
           GIT_TERMINAL_PROMPT=0 "$PREFIX/bin/git" \
@@ -213,9 +215,9 @@ jobs:
           JULIAC_TIMEOUT: 900
           RUNTEST_TIMEOUT: 1800
           TCR_JOBS: 1
-          # Julia's cold stdlib precompile plus the upstream threads tag measured
-          # 1.63 GB RSS. Keep a hard cap, with room for those checks to complete.
-          TCR_RSS_LIMIT_MB: 1792
+          # Cold Pkg precompilation peaks above 1.75 GB in the Bionic runner.
+          # Keep CI bounded while leaving the phone smoke's 1.5 GB default intact.
+          TCR_RSS_LIMIT_MB: 2560
           TCR_MIN_RAM_MB: 512
           TCR_NICE: 19
           SMOKE_KEEP: 1
