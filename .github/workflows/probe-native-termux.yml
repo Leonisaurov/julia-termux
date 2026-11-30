@@ -101,3 +101,61 @@ jobs:
           "$ROOT/bin/pkg-config" --version
           echo "--- interpreter of a produced binary ---"
           readelf -l "$TMPDIR/probe" | sed -n '/INTERP/,+1p'
+
+  smoke:
+    name: smoke the published r3 package
+    needs: rootfs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Materialise the package runtime and resource-limit tools
+        uses: ./.github/actions/termux-builder
+        with:
+          recipe: packages/julia/build.sh
+          packages: util-linux procps
+
+      - name: Rehearse the recipe in the materialised prefix
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          "$PREFIX/bin/bash" scripts/rehearse-recipe.sh
+
+      - name: Download and verify the r3 bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/julia-smoke-release"
+          mkdir -p "$dir"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/julia-bionic-factory-preview-20261130-r3"
+          for name in julia-termux-aarch64.tar.gz julia_1.12.6_aarch64.deb \
+              julia-1.12.6-0-aarch64.pkg.tar.xz SHA256SUMS.txt; do
+            curl --fail --silent --show-error --location --retry 3 \
+              "$base/$name" -o "$dir/$name" || exit $?
+          done
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+
+      - name: Run package smoke and Julia test subsets
+        shell: bash
+        env:
+          TIMEOUT: 300
+          JULIAC_TIMEOUT: 900
+          RUNTEST_TIMEOUT: 1800
+          TCR_JOBS: 1
+          TCR_RSS_LIMIT_MB: 1536
+          TCR_MIN_RAM_MB: 512
+          TCR_NICE: 19
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          export SMOKE_DF="$TERMUX_BUILDER_HOSTBIN/df"
+          "$PREFIX/bin/bash" scripts/device-smoke.sh \
+            "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
+            --runtests
