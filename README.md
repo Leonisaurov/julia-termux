@@ -207,6 +207,12 @@ codegen LLVM y, con `--runtests`, partes de la batería propia de Julia
 (`Base.runtests`) vía `tcr`. Su salida `SMOKE: PASS` es la definición de hecho:
 "compila" no es "funciona".
 
+El conjunto por defecto de `--runtests` omite el tag completo `threads`: en el
+smoke ARM64 superó 2 GB de RSS. Los checks pequeños `gemm_threads`,
+`threads_spawn` y `SharedArrays` sí corren dentro del límite. Para incluir el
+stress test completo en un dispositivo con memoria suficiente, pásalo explícitamente:
+`TEST_TAGS="ccall llvmcall regex sysinfo threads" TCR_RSS_LIMIT_MB=2304`.
+
 ARPACK se marca como `SKIP` porque ya no forma parte de las stdlibs de Julia 1.12.
 
 El smoke incluye `scripts/tcr` (vendorizado desde

@@ -22,7 +22,10 @@ RUNTESTS=0
 # Only the tests `make install` ships are present: 1.12's tarball installs a core
 # subset (no linalg/, sparsearrays/, libdl, sockets or errors tags here).  These
 # are meaningful tags that do exist, and the loop SKIPs any that do not.
-TEST_TAGS="${TEST_TAGS:-ccall llvmcall regex sysinfo threads}"
+# The full threads tag is a high-RSS stress suite (2.0 GB on the native ARM64
+# smoke runner). The smaller gemm_threads, threads_spawn and SharedArrays checks
+# below still exercise the packaged threading paths under the default memory cap.
+TEST_TAGS="${TEST_TAGS:-ccall llvmcall regex sysinfo}"
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--network) NETWORK=1 ;;
@@ -71,7 +74,11 @@ if [ -n "${SMOKE_GENERAL_REGISTRY:-}" ]; then
 		exit 1
 	fi
 	mkdir -p "$WORK/depot/registries"
-	ln -sfn "$SMOKE_GENERAL_REGISTRY" "$WORK/depot/registries/General"
+	cp -a "$SMOKE_GENERAL_REGISTRY" "$WORK/depot/registries/General"
+	[ -f "$WORK/depot/registries/General/Registry.toml" ] || {
+		echo "failed to seed General into the smoke depot" >&2
+		exit 1
+	}
 fi
 
 # Keep every Julia process in this smoke low priority and bounded. The defaults
@@ -452,6 +459,10 @@ if [ "$RUNTESTS" = 1 ]; then
 		fail=$((fail + 1))
 	else
 		echo "-- running Julia test suite subsets through tcr (tags: $TEST_TAGS) --"
+		case " $TEST_TAGS " in
+		*" threads "*) ;;
+		*) echo "SKIP  runtests:threads (high-RSS stress tag; small thread smoke checks passed above)" ;;
+		esac
 		for tag in $TEST_TAGS; do
 			if [ ! -e "$PREFIX/share/julia/test/$tag.jl" ] && [ ! -d "$PREFIX/share/julia/test/$tag" ]; then
 				printf 'SKIP  runtests:%s (not in the installed test suite)\n' "$tag"
