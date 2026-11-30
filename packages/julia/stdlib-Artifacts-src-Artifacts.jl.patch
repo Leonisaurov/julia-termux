@@ -1,0 +1,23 @@
+--- a/stdlib/Artifacts/src/Artifacts.jl
++++ b/stdlib/Artifacts/src/Artifacts.jl
+@@ -413,6 +413,20 @@
+             dl_dict[unpack_platform(x, name, artifacts_toml)::Platform] = x
+         end
+         meta = select_platform(dl_dict, platform)
++
++        # Termux reports libc="bionic", but most JLL Artifacts.toml files only
++        # publish glibc and musl entries. Reuse the same arch/os glibc entry only
++        # when its hash has an explicit override to a Termux-compatible artifact.
++        # Without that override, keep the normal fail-closed result (nothing).
++        if meta === nothing && get(tags(platform), "libc", nothing) == "bionic"
++            glibc_platform = deepcopy(platform)
++            glibc_platform["libc"] = "glibc"
++            glibc_meta = select_platform(dl_dict, glibc_platform)
++            if glibc_meta !== nothing &&
++               query_override(SHA1(glibc_meta["git-tree-sha1"]::String)) !== nothing
++                meta = glibc_meta
++            end
++        end
+     # If it's NOT a dict, complain
+     elseif !isa(meta, Dict)
+         @error("Invalid artifacts file at $(artifacts_toml): artifact '$name' malformed, must be array or dict!")

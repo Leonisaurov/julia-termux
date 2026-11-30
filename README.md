@@ -16,7 +16,7 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
 ## Qué es y qué no es
 
 - Receta declarativa de termux-packages en `packages/julia/build.sh`
-  (`TERMUX_PKG_VERSION=1.12.6`, `packages/julia/build.sh:6`), con 25 parches
+  (`TERMUX_PKG_VERSION=1.12.6`, `packages/julia/build.sh:6`), con 28 parches
   `*.patch` junto a la receta y 2 en `packages/julia/patches/deps/`.
 - Build nativo bionic: `build-package.sh` se ejecuta en su rama on-device porque
   el action crea `/system/bin/app_process`
@@ -33,26 +33,31 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
   vuelve a escribirlos, esos nombres siguen siendo la ruta muerta. Tampoco existe
   `packages/llvm-julia`: hoy LLVM se compila desde `deps/llvm.mk`.
 
-## Estado (2026-10-09)
+## Estado actual (2026-11-30)
 
-La cadena está medida hasta el **minuto ~50** y hay un run en curso
-(`37870492832`, 01:35 UTC) midiendo la causa de directorio. Todavía **no existe ningún
-`.deb` ni `.pkg.tar.xz` producido**: no hay artefacto que instalar.
+La versión publicada `julia-latest` ya produce los tres artefactos y pasó el
+smoke en Termux (**21 comprobaciones, 0 fallos**). Esa release todavía reporta
+`HostPlatform().tags["libc"] == "glibc"`; los paquetes Julia puros funcionan,
+pero un JLL con binarios glibc no se puede cargar en Android.
+
+El soporte para reportar la plataforma real `bionic` se construyó en CI
+(`38168561427`), pero no se publicó porque el resolver `Artifacts` aún no podía
+elegir una entrada para ese host. Este árbol añade el fallback restringido a
+entradas glibc con override explícito y una sonda local/CI para comprobarlo.
+La sonda pasa **4/4** con Julia x86_64 y con Julia ARM64 sobre un rootfs bionic
+en QEMU. El paquete publicado también pasó en QEMU arranque, BLAS, SuiteSparse
+y LibGit2; falta reconstruir con el parche y validar los JLLs en un teléfono.
 
 | Pieza | Estado |
 |---|---|
-| Receta `packages/julia/build.sh` + 25 parches + `Make.user` | OK |
-| Gates estáticos locales y en el job `lint` | OK |
-| Runner con prefijo Termux (`termux-builder`) | OK |
-| LLVM 18.1.7 bundled (symver `JL_LLVM_18.1`) | OK (~43 min) |
-| `src/`, flisp y `julia-base` con sus symlinks derivados | OK |
-| Arranque de `julia` y bootstrap de la sysimage | en curso: aborta en `sysimage.mk:129`; la causa (el **directorio** de los alias, no su existencia) está medida en el teléfono y el fix ya se deriva de make — falta medirlo en CI |
-| `sys-o.a` + precompile, `pkgimage.mk`, `make install` | **sin demostrar** |
-| `.deb` / `.pkg.tar.xz` / bundle | **sin producir** |
-| Verificación en dispositivo | **pendiente** |
+| Release `julia-latest` y smoke de Termux | Publicados; 21/21 comprobaciones pasan |
+| Plataforma bionic en `Base.BinaryPlatforms` | Build CI verde; aún no publicado |
+| Fallback de `Artifacts` para bionic | Parche local; sonda 4/4 en x86_64 y QEMU ARM64/bionic |
+| Rebuild de Julia con el fallback | Pendiente de CI |
+| Verificación bionic de JLLs en el dispositivo | Pendiente |
 
-Donde `PROGRESS.md` dice "compila", no leas "funciona". El detalle con run IDs
-está en `PROGRESS.md` ("Resumen", "Avance medible del build", "Pendientes").
+El registro fechado, los run IDs y los límites de lo demostrado están en
+`PROGRESS.md` y `PLAN-plataforma-bionic.md`.
 
 ## Cómo se construye
 
@@ -123,9 +128,10 @@ directorio que el loader no mira. El detalle con marcas de tiempo está en
 El build pesa ~50 min de runner y con 11 GB de RAM del dispositivo no alcanza.
 El teléfono **solo baixa, instala y prueba**.
 
-## Cómo se instala (una vez exista el artefacto)
+## Cómo instalar la release actual
 
-Hoy no hay artefacto; estos comandos son los que habrá que poder ejecutar.
+La release actual se puede instalar así. Aún no incluye el soporte de JLL para
+`HostPlatform() == bionic` descrito arriba.
 
 ```bash
 sha256sum -c SHA256SUMS.txt
@@ -187,7 +193,7 @@ codegen LLVM y, con `--runtests`, partes de la batería propia de Julia
 ## Índice del repo
 
 ```
-packages/julia/          receta + 25 parches + patches/deps/ + soname-aliases.sh
+packages/julia/          receta + 28 parches + patches/deps/ + soname-aliases.sh
 scripts/                 gates locales (lint-workflows.sh, rehearse-recipe.sh),
                          derivaciones (symlinked-libraries.sh, embedded-triplet.sh,
                          runtime-library-dir.sh),

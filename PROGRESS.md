@@ -1,81 +1,41 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-10-09 ~10:30 UTC
+> Última actualización: 2026-11-30 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
-> qué y qué gate local cerró ese fallo. Las decisiones de diseño viven en
-> `ARCHITECTURE.md`, pero ese archivo y `AGENTS.md`/`README.md` siguen
-> describiendo la arquitectura abandonada (ver Pendientes §3).
+> qué y qué gate local cerró ese fallo. Las decisiones de build están en
+> `ARCHITECTURE.md`, las reglas operativas en `AGENTS.md` y el uso práctico en
+> `README.md`. Si discrepan, este registro es la fuente para el estado medido.
 
 ---
 
-## Resumen
+## Resumen actual
 
-Port de **Julia v1.12.6** a Termux/Android aarch64 mediante el build system de
-`termux-packages`, construido en **CI** y validado **en el dispositivo**.
+Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete publicado
+`julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; el smoke en el dispositivo
+pasó **21/21 comprobaciones**. La documentación histórica debajo conserva las
+mediciones y causas de los fallos de build de octubre.
 
-**Estado** (2026-10-09 ~10:30 UTC): la arquitectura de build está validada de punta
-a punta hasta **el final de `make install`** (`37904805726`), y el tramo que mataba el
-build en `37870492832` —la memoria— quedó **falsificada con medición**: `37876520515`
-tomó 186 muestras cada 20 s y el `MemAvailable` **mínimo** fue 8 458 692 kB, y con el
-`vm.max_map_count` del runner elevado de 262 144 a 1 048 576 el build **emitió**
-`usr/lib/julia/sysbase-o.a` (03:46:37Z) y `usr/lib/julia/sys-o.a` (03:50:51Z) sin
-un solo `std::bad_alloc`.  Los 68 avisos `scudo: Can't populate more pages` siguen
-en el log pero ya no matan nada: son **crónicos** (34 en el run que murió por otra
-causa) y hay que leerlos como ruido.
+El trabajo pendiente es hacer que JLLs con artefactos binarios funcionen cuando
+`HostPlatform()` reporte la libc real de Termux, `bionic`. El build de esa
+plataforma pasó en CI (`38168561427`), pero no se publicó: el resolver `Artifacts`
+no encontraba una entrada para bionic y abortaba antes de que JLLWrappers eligiera
+el wrapper.
 
-El muro del precompile **quedó cerrado por `37891178350`**: tras `JULIA
-stdlib/release.image` (06:59:13Z) las stdlibs se precompilaron con sus dos
-configuraciones —`✓ OpenLibm_jll`, `✓ CompilerSupportLibraries_jll`, `✓ Pkg`,
-`✓ Test`— con `Failed to precompile`, `FieldError` y `dlpath(::Nothing)` a **cero**.
-Esas tres firmas eran exactamente las del stub *dummy* de upstream
-`stdlib/CompilerSupportLibraries_jll/src/CompilerSupportLibraries_jll.jl`, que da
-por existente un **runtime GCC** que Termux no tiene: desreferenciaba
-`libgfortran_version(HostPlatform()).major`, documentada como nullable
-(`base/binaryplatforms.jl:454`), y hacía `dlopen` **sin guarda** de
-`libgcc_s.so.1`/`libstdc++.so.6`/`libgomp.so.1` (líneas 57/61/63); las 330 líneas de
-`MethodError: no method matching dlpath(::Nothing)` eran de **mis** parches `_jll`,
-que usaban la centinela equivocada (`dlopen(…; throw_error = false)` devuelve
-`nothing`, no `C_NULL` —`base/libdl.jl:119-125`—).
-
-El fallo de ese run ya no es del port: `make install` se cayó en la **documentación
-HTML**, que el propio Makefile de Julia pone como prerequisito de `install` y que se
-construye instanciando un entorno contra el registro General —red, y no la que este
-runner resuelve dentro de bionic para hosts con AAAA—.  **Ese muro está cerrado y
-medido**: `37904805726` recorrió `make -j1 install` entero por primera vez.
-
-Y ese run enseñó además que el abort final no era del build sino de **nuestra
-aserción**: `build-package.sh:21` es `set -euo pipefail`, y en ese shell
-`readelf -V f | grep -q PAT` deja de ser una prueba sobre `f` para ser una carrera
-con él —`grep -q` sale en el primer match mientras `readelf` sigue escribiendo sus
-35 056 entradas de versión, recibe SIGPIPE y el pipeline devuelve **141**, que `||`
-lee como "sin match"—.  Medido en el teléfono contra la `libLLVM-18jl.so`
-**publicada** (la que sí lleva `JL_LLVM_18.1`): la tubería vieja da 141 y la
-corrección con la salida capturada da 0.  Quedan por demostrarse el empaquetado
-(`.deb`) y la verificación en dispositivo.
-
-El mismo cruce (`scripts/unguarded-dlopen.sh`) encontró después **otros dos stubs
-con la misma forma de muro**, uno por día: `LibUnwind_jll` (`libunwind.so.8`, que
-`DISABLE_LIBUNWIND := 1` no instala) y `OpenLibm_jll` (`libopenlibm.so.4`, que
-`USE_SYSTEM_LIBM := 1` no instala), y los tres están declarados opcionales con
-guarda `throw_error = false`.  Este último costó un run de 2 min 24 s **porque el
-gate local no podía verlo**: el veredicto `native` se lo preguntaba al prefijo del
-teléfono, donde ese fichero lo dejó el `julia` publicado que este port reconstruye.
-Desde 2026-10-09 el gate pregunta a una copia del prefijo **sin los ficheros que
-posee el paquete que se construye**, así que un `GATE: PASS` local y el del runner
-responden a la misma pregunta.
+En este árbol añadí un fallback fail-closed: una entrada glibc solo se acepta para
+bionic cuando el hash tiene override explícito. La sonda con fixture pasa **4/4**
+contra el archivo fuente parcheado de Julia 1.12.6, tanto en x86_64 como con Julia
+ARM64 bajo QEMU y un rootfs bionic. El `.deb` publicado también pasó arranque,
+BLAS, SuiteSparse y LibGit2 bajo QEMU. Aún faltan un rebuild CI y la comprobación
+de JLLs en el dispositivo; `julia-latest` y el teléfono no se han actualizado.
 
 | Pieza | Estado |
 |---|---|
-| Receta declarativa `packages/julia/build.sh` | OK (26 parches aplican, `configure` genera un `Make.user` que `Make.inc` acepta) |
-| Gates estáticos locales | OK y en el DAG de CI; desde 2026-10-09 el veredicto de los sonames se pregunta al sysroot del build (prefijo sin los ficheros del paquete que se construye), no al prefijo del teléfono, y desde el mismo día la sección `goals and their prerequisites` exige que ningún objetivo que la recipe entrega a make dependa de `make docs` |
-| Entorno de runner (`termux-builder`) | OK: materializa un prefijo Termux real en `ubuntu-24.04-arm` |
-| LLVM 18.1.7-4 bundled compilado | OK (43 min) |
-| `src/` de Julia y `julia-base` | OK (flisp, runtime y los 19 symlinks de system libs, `libblas.so`/`liblapack.so` incluidos) |
-| Sysimage (`sysimg`/`base/`) | **emitida en CI**: `37876520515` produce `sysbase-o.a` **y** `sys-o.a`; la memoria quedó descartada como causa |
-| Precompile de stdlibs (`pkgimage.mk:28`) | **muro actual**: tres stubs *dummy* cargan librerías que este build no produce (`CompilerSupportLibraries_jll`, `LibUnwind_jll`, `OpenLibm_jll`); los tres con guarda y validados en el gate local, sin correr en CI todavía |
-| Artefactos `.deb` + `.pkg.tar.xz` + bundle | sin producir todavía |
-| Verificación en dispositivo (Fase 5) | pendiente |
+| Release `julia-latest` y smoke de Termux | Publicados; 21/21 comprobaciones pasan |
+| Build de `Base.BinaryPlatforms` con `libc=bionic` | CI verde (`38168561427`), no publicado |
+| Fallback bionic en `Artifacts` | Parche local; sonda 4/4 en x86_64 y QEMU ARM64/bionic |
+| Rebuild con el fallback | Pendiente de CI |
+| Verificación de JLLs bionic y publicación | Pendientes |
 
 ---
 
@@ -1172,3 +1132,39 @@ tocó `packages/julia` ni `scripts/`: son del entorno del runner.
   (reintentar la entrada glibc del mismo arch/os **sólo si ese hash está overridden**) y un rebuild.
   Diagnóstico completo en `../Yggdrasil-termux/docs/13` §13.9.
 - `julia-latest` y el dispositivo siguen con el paquete que funciona (glibc, 37/37, consumidores).
+
+## 2026-11-30 — Fallback fail-closed de Artifacts
+
+El bloqueo de la plataforma bionic queda localizado en `Artifacts.artifact_meta`: para una
+entrada glibc y un host bionic, `select_platform` devolvía `nothing` antes de que se eligiera
+el wrapper JLL. Se añadió `packages/julia/stdlib-Artifacts-src-Artifacts.jl.patch`: vuelve a
+seleccionar usando la misma plataforma con `libc="glibc"` solo cuando
+`query_override(hash)` encuentra un override. Sin override conserva el error actual; si el
+registro trae una entrada bionic real, esa gana antes de llegar al fallback.
+
+También se añadió `scripts/probe-artifacts-bionic.jl` con cuatro casos: override UUID/nombre
+visible como hash, ausencia de override, ruta glibc intacta y entrada bionic nativa. El probe
+usa un depot temporal aislado por caso para que el caché de overrides no contamine la prueba.
+La Julia instalada por el paquete lo ejecutará en `build-package.yml` después de guardar el
+artefacto cacheado y antes del chequeo de `juliac`; así aplica tanto a un build nuevo como a
+un hit de caché.
+
+**Medido en este entorno:** el parche aplica al `Artifacts.jl` oficial de Julia 1.12.6 y
+`scripts/probe-artifacts-bionic.jl` pasa 4/4 tanto con Julia x86_64 como con el Julia ARM64
+del `.deb` publicado bajo Docker/QEMU. En ese mismo rootfs, el paquete publicado responde a
+`--version` y `hello 42`; además pasan resolución densa, BLAS, SparseArrays/SuiteSparse y un
+commit temporal con LibGit2.
+
+El rootfs de prueba usa `/system` y `linker64` de `ci/probe-rootfs`, el `.deb` de release y
+la clausura runtime Termux extraída en el prefijo. Se añadieron el symlink `libm.so` que aporta
+el bootstrap real y `/data/local/tmp`. QEMU ejecutó ARM64 sobre el kernel Linux x86_64 del
+host: esto valida el runtime y la selección de Artifacts, pero no el kernel Android ni un
+JLL instalado en el teléfono.
+
+También pasan `bash -n` para los scripts de shell y `scripts/lint-workflows.sh` termina en
+`GATE: PASS`.
+
+**Pendiente de demostrar:** no se reconstruyó Julia con el parche, no se instaló el paquete
+actualizado en un teléfono y no se publicó nada. El ensayo `rehearse-recipe.sh` requiere un
+prefijo Termux de build completo; el rootfs QEMU usado aquí solo valida el runtime. Por eso
+`julia-latest` y el dispositivo siguen con la versión anterior (glibc).

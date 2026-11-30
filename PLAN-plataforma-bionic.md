@@ -16,6 +16,20 @@ sin override declarado, el error fuerte de hoy, que es lo seguro.
 `Artifacts`/`Base.BinaryPlatforms` como stdlibs dentro del sysimage, el registro propio
 `Leonisaurov/TermuxRegistry`.
 
+## Estado de ejecución (2026-11-30)
+
+- Tarea 1: parche `stdlib-Artifacts-src-Artifacts.jl.patch` implementado en este árbol.
+- Tarea 2: `scripts/probe-artifacts-bionic.jl` añadido; pasa 4/4 con el parche aplicado al
+  fuente oficial de Julia 1.12.6 en Linux x86_64 y usando Julia ARM64 bajo QEMU con un
+  rootfs bionic. El `.deb` publicado también pasó en QEMU arranque, BLAS, SuiteSparse y LibGit2.
+- Workflow: la sonda corre sobre la Julia instalada antes del chequeo de `juliac`, tanto en
+  builds nuevos como en hits de caché.
+- Tareas 3–5: pendientes. No se ha reconstruido el paquete, probado en el teléfono ni publicado.
+
+QEMU ejecuta sobre el kernel Linux del host y no valida Android ni sustituye la prueba física.
+La sonda confirma la selección y el cierre ante ausencia de override; la medición en el
+dispositivo y la aceptación del JLL completo siguen siendo necesarias antes de publicar.
+
 ---
 
 ## 0. Estado y evidencia ya medida (no re-descubrir nada de esto)

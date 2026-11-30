@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — por qué el build de Julia para Termux es así
 
-> Última actualización: 2026-10-09 ~10:45 UTC.
+> Última actualización: 2026-11-30 UTC.
 >
 > Este documento explica el **por qué**: qué decisión sostiene el sistema de
 > build, qué mecanismo del entorno produce cada modo de fallo y qué principio
@@ -339,7 +339,7 @@ con su motivo:
 
 | Sección | Qué responde | Coste si se descubre en CI |
 |---|---|---|
-| `patch stage report` (`:80-128`) | los 26 parches aplican al árbol real, dry-run **y** aplicación real | árbol medio parcheado, fallo tardío |
+| `patch stage report` (`:80-128`) | los 28 parches aplican al árbol real, dry-run **y** aplicación real | árbol medio parcheado, fallo tardío |
 | `goals and their prerequisites` (`:130-185`) | qué objetivos pasa la receta a `make` y —en el Makefile **ya parcheado**— de qué dependen: un objetivo que depende de los docs HTML depende de la red, y la copia de esos docs tiene que tolerar que no existan | run 37891178350, ~63 min |
 | `pipes into grep -q` (`:187-223`) | si alguna aserción de la receta o de un workflow decide por `productor \| grep -q PAT`: bajo el `set -euo pipefail` real de `build-package.sh:21` eso no prueba el fichero, compite con él (§3.0, invariante 4). Une las continuaciones con barra invertida e ignora los comentarios que citan el patrón —el primer intento del gate se pilló a sí mismo: `pipes=2` y FAIL | run 37904805726, ~63 min |
 | `endianness macros` (`:225-248`) | si el árbol parcheado settlea `BYTE_ORDER`; preprocesar un header, no compilar flisp | run 37803324627 |
@@ -752,7 +752,7 @@ Los tres componentes son las tres cosas que cambian el binario resultante:
 2. `repo_stamp`: los primeros 16 hex del SHA-256 del índice `Packages` descargado
    por el action (`build-package.yml:199-202`). Cualquier librería movida en el
    repo de Termux cambia lo que se produce.
-3. `hashFiles('packages/julia/**')`: la receta **y cada uno de sus 26 parches**.
+3. `hashFiles('packages/julia/**')`: la receta **y cada uno de sus 28 parches**.
 
 Y el árbol de trabajo **deliberadamente no se cachea** (`build-package.yml:204-212`):
 termux-packages borra `$TERMUX_PKG_SRCDIR` al empezar toda build
@@ -868,42 +868,32 @@ Estructura y por qué:
   herramienta para distinguir "este paquete no funciona" de "me falta algo en el
   entorno".
 
-Nada de esto está todavía ejecutado: la Fase 5 de `PROGRESS.md` está **pendiente**
-porque no existe artefacto que instalar (§9).
+La release actual pasó el smoke de Termux (21/21). La verificación de JLLs
+con `HostPlatform() == bionic` sigue pendiente: la release no incluye el parche de
+`Artifacts` descrito en `PLAN-plataforma-bionic.md`.
 
 ---
 
 <a name="9"></a>
-## 9. Límites conocidos y estado honesto (2026-10-09)
+## 9. Límites conocidos y estado (2026-11-30)
 
-Copiado de `PROGRESS.md`, sin relajar:
-
-- La cadena está medida hasta el **final de `make install`**. Compilan y están
-  validados en CI: la receta y sus 26 parches, el `configure` con un `Make.user`
-  que `Make.inc` acepta, los gates, el entorno del runner, LLVM 18.1.7-4 bundled,
-  `src/`, flisp, `julia-base` con sus 19 symlinks derivados, el arranque de
-  `julia`, el bootstrap de la sysimage entero (`sysbase-o.a` y `sys-o.a` se emiten,
-  37876520515), el precompile de las stdlibs de `pkgimage.mk:28`
-  (`stdlib/release.image` con `✓ Pkg`, sin `Failed to precompile` ni `FieldError`
-  ni `dlpath(::Nothing)`, 37891178350) y —`37904805726`— `make -j1 install` por
-  completo: el bucle de libs privadas, el patchelf de `libjulia-internal.so`,
-  `libjulia-codegen.so` y `libLLVM.so`, y el `stringreplace` de
-  `libjulia.so.1.12.6`.  Ese run **no** falló en Julia: falló cinco segundos
-  después, en la aserción del symver de la receta, falsa por decidir por tubería
-  (§3.0, invariante 4).
-- **No hay ningún `.deb` o `.pkg.tar.xz` producido.** Consecuencia: `bundle` y
-  `publish` quedan `skipped` mientras no exista artefacto, y la Fase 5
-  (verificación en dispositivo) está pendiente.
-- Sin demostrar: el tramo que ningún run ha recorrido —la creación del `.deb`
-  (empaquetado a partir del prefijo copiado) y el paso `Inspect the artifact`—,
-  ya que `install` y sus `stringreplace` sí se recorrieron en `37904805726`.
-- Divergencia aceptada: el `.deb` no trae docs HTML, a diferencia del paquete
-  publicado, porque `install` no debe depender de la red (§5.2).
-- Riesgo residual **confirmado donde se predijo**: el muro siguiente estaba en los
-  hooks propios del empaquetado, no en Julia —`termux_step_post_make_install` abortó
-  con un `ERROR` propio sobre un artefacto correcto—.  Como `packages/**` y
-  `scripts/**` cambian, la clave de caché no hita y el run vuelve a pagar la
-  compilación completa.
+- `julia-latest` está publicado. El `.deb`, `.pkg.tar.xz` y bundle se verificaron;
+  el smoke del dispositivo pasó 21/21. Los comandos de instalación están en
+  `README.md`.
+- `Base.BinaryPlatforms` con `libc=bionic` se construyó en CI (`38168561427`), pero
+  esa versión no se publicó porque `Artifacts` no encontraba una entrada para el
+  host bionic.
+- Este árbol añade el fallback restringido a hashes con override y una sonda de
+  cuatro casos. La sonda pasa 4/4 contra el fuente parcheado de Julia 1.12.6 en
+  x86_64 y QEMU ARM64/bionic; el `.deb` publicado también pasó en QEMU arranque,
+  BLAS, SuiteSparse y LibGit2. Aún falta reconstruir Julia, ejecutar el smoke JLL
+  en el teléfono y publicar.
+- La release vigente continúa usando el comportamiento glibc. El fallback bionic
+  no debe considerarse funcional en dispositivo hasta que el nuevo paquete y los
+  consumidores JLL pasen la verificación descrita en `PLAN-plataforma-bionic.md`.
+- Divergencia aceptada: el `.deb` no trae docs HTML, porque `install` no debe
+  depender de la red (§5.2).
+- Solo **aarch64**.
 
 Candidatos del tramo siguiente, ya medidos y descartados/afirmados
 (`PROGRESS.md` "Tramo siguiente"):

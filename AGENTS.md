@@ -97,7 +97,7 @@ fallo" de `PROGRESS.md`).
   `termux_step_pre_configure`, `termux_step_configure`, `termux_step_make`,
   `termux_step_make_install`, `termux_step_post_make_install`,
   `termux_step_pre_massage`). No tiene vocabulario de cross.
-- Los parches viven como ficheros `packages/julia/*.patch` (22) y contenido de
+- Los parches viven como ficheros `packages/julia/*.patch` (28) y contenido de
   deps en `packages/julia/patches/deps/*.patch` (2); `termux_step_patch_package`
   los aplica antes de configure. La receta los revalida en cada gate contra el
   tarball real.
@@ -127,14 +127,15 @@ Ejemplos reales del repo: `fix(julia): link the versioned sonames before make
 starts`, `test(gate): demand an answer for every versioned soname the source
 dlopens`.
 
-## Estado honesto (2026-10-08)
+## Estado actual (2026-11-30)
 
-La cadena está medida hasta el minuto 49: LLVM bundled, flisp, `src/`,
-`julia-base` con sus symlinks derivados, arranque de `julia` y el bootstrap de la
-sysimage arrancando. **No** hay todavía `.deb`/`.pkg.tar.xz` producido, y
-`sys-o.a` + precompile, empaquetado y la verificación en dispositivo (Fase 5)
-están **sin demostrar**. Donde `PROGRESS.md` dice "compila", no escribas
-"funciona". El detalle, con run IDs y minutos, está en `PROGRESS.md`.
+La release `julia-latest` existe y su paquete pasó el smoke en Termux (21/21).
+El soporte `HostPlatform().tags["libc"] == "bionic"` se construyó en CI pero
+no se publicó: los JLLs aún necesitan el fallback de `Artifacts`. Este árbol ya
+contiene ese parche y una sonda 4/4 en Linux x86_64 y QEMU ARM64/bionic. El `.deb`
+publicado también arranca bajo QEMU y pasó BLAS, SuiteSparse y LibGit2. Falta
+reconstruir, probar los JLLs en el dispositivo y publicar. No describas esa parte
+como terminada hasta que `PROGRESS.md` registre la evidencia de CI y del dispositivo.
 
 ## Dónde mirar
 

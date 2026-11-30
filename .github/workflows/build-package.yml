@@ -533,6 +533,21 @@ jobs:
           path: output
           key: julia-deb-v2-aarch64-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
 
+      - name: Probe bionic Artifacts selection
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$PREFIX/bin:$PATH" TMPDIR="$PREFIX/tmp"
+          # The runner prefix has no bootstrap libm.so, which libjulia's private
+          # RUNPATH expects. Keep the temporary aliases consistent with the juliac
+          # check below; the prefix is only used for validation and is not repacked.
+          for _d in "$PREFIX/lib/julia" "$PREFIX/lib"; do
+            [ -e "$_d/libm.so" ] || ln -sfn /system/lib64/libm.so "$_d/libm.so"
+          done
+          unset _d
+          JULIA_PKG_OFFLINE=true "$PREFIX/bin/julia" --startup-file=no \
+            "$GITHUB_WORKSPACE/scripts/probe-artifacts-bionic.jl"
+
       # The juliac half again, this time doing the thing the port ships it for: a
       # program compiled with the supported --trim=safe, and the binary running.  It
       # runs against the .deb - what ships, cached or freshly built - and not the
