@@ -157,11 +157,12 @@ La nueva pre-release incluye el bootstrap y el artefacto FFTW. Para verificar
 que el primer uso resuelve e instala FFTW desde un depot de usuario vacío, usa:
 
 ```bash
-JULIA_DEPOT_PATH="$(mktemp -d):" JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+JULIA_DEPOT_PATH="$(mktemp -d):/data/data/com.termux/files/usr/share/julia" JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 julia --startup-file=no -e 'using Pkg, Test; Pkg.activate(mktempdir()); Pkg.add("FFTW"); using FFTW; x = ComplexF64[1,2,3,4]; @test ifft(fft(x)) ≈ x; println("FFTW first-run: PASS")'
 ```
 
-El depot vacío mantiene visibles los defaults de sistema del paquete. También
+El comando solo añade el depot vacío y el depot de sistema del paquete; no usa
+`~/.julia`. También
 puedes ejecutar la batería acotada del repositorio con
 `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
 de RSS por defecto. El resto de la batería física y los otros JLLs siguen pendientes.

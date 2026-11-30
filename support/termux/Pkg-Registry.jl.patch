@@ -1,6 +1,6 @@
 --- a/Pkg/src/Registry/Registry.jl
 +++ b/Pkg/src/Registry/Registry.jl
-@@ -106,8 +106,10 @@
+@@ -106,8 +106,11 @@
  function download_default_registries(io::IO; only_if_empty::Bool = true, depots::Union{String, Vector{String}}=depots())
      # Check the specified depots for installed registries
      installed_registries = reachable_registries(; depots)
@@ -10,7 +10,8 @@
 +    # Termux ships a read-only registry in Julia's bundled system depot.  That
 +    # registry only carries bionic-specific forks, so it must not suppress the
 +    # usual General registry when a user makes their first Pkg.add call.
-+    has_default_registry = any(reg -> reg.uuid in installed_registries, DEFAULT_REGISTRIES)
++    installed_uuids = map(reg -> reg.uuid, installed_registries)
++    has_default_registry = any(reg -> reg.uuid in installed_uuids, DEFAULT_REGISTRIES)
 +    if !only_if_empty || !has_default_registry
          # Install to the first depot in the list
          target_depot = depots1(depots)

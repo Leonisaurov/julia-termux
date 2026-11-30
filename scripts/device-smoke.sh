@@ -52,13 +52,13 @@ if [ "${avail_kb:-0}" -lt 614400 ]; then
 	exit 1
 fi
 
-# The empty final component includes Julia's bundled system depots.  The smoke
-# keeps user data isolated while still exercising the factory-installed registry
-# and artifact override under $PREFIX/share/julia.
-export JULIA_DEPOT_PATH="$WORK/depot:"
+# Name the package's system depot explicitly. A trailing empty component would
+# append Julia's full default depot list, including ~/.julia, and could hide a
+# missing first-run registry bootstrap behind the user's existing General.
+export JULIA_DEPOT_PATH="$WORK/depot:$PREFIX/share/julia"
 export JULIA_COMPILED_CACHE_PATH="$WORK/cache"
 export TMPDIR="$WORK"
-mkdir -p "$JULIA_DEPOT_PATH" "$JULIA_COMPILED_CACHE_PATH"
+mkdir -p "$WORK/depot" "$JULIA_COMPILED_CACHE_PATH"
 
 # Keep every Julia process in this smoke low priority and bounded. The defaults
 # leave headroom for Termux and other apps; users can raise them for larger
@@ -278,7 +278,7 @@ if [ "$NETWORK" = 1 ]; then
 		local name=factory_fftw log="$WORK/out.factory_fftw.log" rc
 		mkdir -p "$WORK/factory-depot" "$WORK/factory-cache"
 		run_limited "${TIMEOUT:-900}" env \
-			JULIA_DEPOT_PATH="$WORK/factory-depot:" \
+			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
 			JULIA_COMPILED_CACHE_PATH="$WORK/factory-cache" \
 			julia --startup=no -e '
 using Pkg, Test
