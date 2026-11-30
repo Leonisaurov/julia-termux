@@ -1,0 +1,79 @@
+name: Smoke Julia in the Bionic runtime
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Julia Termux prerelease to smoke"
+        type: string
+        required: true
+        default: julia-bionic-factory-preview-20261130-r3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: device-smoke-bionic-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Materialise the Termux Bionic runtime
+        uses: ./.github/actions/termux-builder
+        with:
+          recipe: packages/julia/build.sh
+          packages: util-linux procps
+
+      - name: Rehearse the recipe in the materialised prefix
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          "$PREFIX/bin/bash" scripts/rehearse-recipe.sh
+
+      - name: Download and verify the selected release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || {
+            echo "invalid release tag: $RELEASE_TAG" >&2
+            exit 2
+          }
+          dir="$RUNNER_TEMP/julia-smoke-release"
+          mkdir -p "$dir"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          for name in julia-termux-aarch64.tar.gz julia_1.12.6_aarch64.deb \
+              julia-1.12.6-0-aarch64.pkg.tar.xz SHA256SUMS.txt; do
+            curl --fail --silent --show-error --location --retry 3 "$base/$name" -o "$dir/$name" || exit $?
+          done
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+
+      - name: Run the package smoke and Julia test subsets
+        shell: bash
+        env:
+          TIMEOUT: 300
+          JULIAC_TIMEOUT: 900
+          RUNTEST_TIMEOUT: 1800
+          TCR_JOBS: 1
+          TCR_RSS_LIMIT_MB: 1536
+          TCR_MIN_RAM_MB: 512
+          TCR_NICE: 19
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          export SMOKE_DF="$TERMUX_BUILDER_HOSTBIN/df"
+          "$PREFIX/bin/bash" scripts/device-smoke.sh \
+            "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
+            --runtests

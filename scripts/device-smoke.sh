@@ -46,7 +46,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-avail_kb=$(df -k "$PREFIX" | awk 'NR==2 {print $4}')
+if [ -n "${SMOKE_DF:-}" ]; then
+	# CI's host df works on its native filesystem, but libtermux-exec must not be
+	# preloaded into that glibc executable.  Keep the default device path native.
+	avail_kb=$(env -u LD_PRELOAD "$SMOKE_DF" -k "$PREFIX" | awk 'NR==2 {print $4}')
+else
+	avail_kb=$(df -k "$PREFIX" | awk 'NR==2 {print $4}')
+fi
 if [ "${avail_kb:-0}" -lt 614400 ]; then
 	echo "refusing to run: less than 600 MB free on $PREFIX ($avail_kb KB). Clean up first." >&2
 	exit 1
