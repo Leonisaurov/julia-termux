@@ -19,6 +19,7 @@ on:
       - scripts/build-fftw-bionic.sh
       - scripts/build-lerc-bionic.sh
       - scripts/build-gettext-runtime-bionic.sh
+      - scripts/build-onetbb-bionic.sh
   workflow_dispatch:
     inputs:
       recipe:
@@ -28,6 +29,7 @@ on:
           - fftw
           - lerc
           - gettext-runtime
+          - onetbb
         default: fftw
       publish:
         description: upload the artifact to its release
@@ -85,6 +87,14 @@ jobs:
               tag=gettext-runtime-bionic
               packages=gettext
               note="The composed override directory GettextRuntime_jll needs on Termux: Termux's gettext 1.0 ships libasprintf but not libintl, and Glib (which Cairo and HarfBuzz need) depends on this JLL.  libintl.so is built here from gettext 1.0; the rest are symlinks to the system.  Not a package: an Overrides.toml entry points the JLL's artifact here."
+              ;;
+            onetbb)
+              script=scripts/build-onetbb-bionic.sh
+              root=output/onetbb-bionic
+              name=onetbb-bionic
+              tag=onetbb-bionic
+              packages=
+              note="A native Android/bionic build of oneTBB 2023.1.0 for oneTBB_jll on Termux. Upstream ships no aarch64 Android artifact; this contains the three JLL products built from the pinned source and can be selected through an artifact override."
               ;;
             *)
               echo "unknown recipe: $RECIPE" >&2
