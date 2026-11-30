@@ -19,6 +19,7 @@ on:
     paths:
       - 'packages/**'
       - 'scripts/**'
+      - 'support/**'
       - '.github/actions/**'
       - '.github/scripts/**'
       - '.github/workflows/build-package.yml'
@@ -696,6 +697,7 @@ jobs:
           DEB=$(ls incoming/julia_*_aarch64.deb)
           echo "input: $DEB"
           mkdir -p bundle
+          bash scripts/inject-termux-defaults.sh "$DEB"
           cp "$DEB" bundle/
           bash scripts/make-pacman-pkg.sh "$DEB" bundle
           ( cd bundle && tar -czf julia-termux-aarch64.tar.gz \
@@ -712,6 +714,18 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           # The two formats must carry the same bytes; compare the payload file lists.
           dpkg-deb -x julia_*_aarch64.deb "$RUNNER_TEMP/debx"
+          JULIA_DATA="$RUNNER_TEMP/debx/data/data/com.termux/files/usr/share/julia"
+          test -s "$JULIA_DATA/registries/TermuxRegistry/Registry.toml"
+          grep -Fq '"1.8.2"' "$JULIA_DATA/registries/TermuxRegistry/J/JLLWrappers/Versions.toml"
+          grep -Fq 'has_default_registry = any' \
+            "$JULIA_DATA/stdlib/v1.12/Pkg/src/Registry/Registry.jl"
+          grep -Fq 'pkg_uuid' \
+            "$JULIA_DATA/stdlib/v1.12/Pkg/src/Operations.jl"
+          test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3.so"
+          test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
+          grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \
+            "$JULIA_DATA/artifacts/Overrides.toml"
+          test -s "$JULIA_DATA/termux/factory-support-v1"
           mkdir -p "$RUNNER_TEMP/pacx"
           tar -xf julia-*.pkg.tar.xz -C "$RUNNER_TEMP/pacx"
           diff <(cd "$RUNNER_TEMP/debx" && find . | sort) \

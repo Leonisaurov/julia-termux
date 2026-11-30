@@ -28,8 +28,11 @@ arranque, host bionic, BLAS, SparseArrays/SuiteSparse, LibGit2, `FFTW_jll` con
 override y wrapper `-gnu`, carga de `libfftw3.so` y ejecución de un FFT por la API
 C. En el teléfono real ya pasan el smoke base y `Pkg.add("FFTW")` con una FFT
 real, después de sincronizar las librerías de Termux y configurar el artefacto
-bionic publicado. Falta ejecutar la batería completa del dispositivo y validar
-los 37 overrides/consumidores allí.
+bionic publicado. Esa release sigue requiriendo configuración manual de FFTW.
+La integración automática está preparada en el workflow de distribución, pero
+todavía no se ha generado una nueva release ni se ha probado en un teléfono.
+También falta ejecutar la batería completa y validar los otros 37 overrides y
+consumidores allí.
 
 | Pieza | Estado |
 |---|---|
@@ -40,6 +43,28 @@ los 37 overrides/consumidores allí.
 | Publicación | `46439790432`, cache hit, bundle consistente y release creada |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
 | Termux físico | Julia base y FFTW pasan; smoke completo y 37 overrides pendientes |
+| Paquete con defaults de FFTW | Pipeline implementado; nueva release y prueba física pendientes |
+
+## 2026-11-30 — Preparar el bootstrap de paquetes de fábrica
+
+El paquete publicado no incluía los pasos que hicieron pasar la prueba física de
+`Pkg.add("FFTW")`: TermuxRegistry, `JLLWrappers` 1.8.2, el artefacto FFTW bionic y
+su override. La generación del bundle ahora inyecta esos archivos en el `.deb`
+antes de convertirlo a pacman, sin cambiar `packages/julia/**` ni invalidar la
+caché del build largo.
+
+El paquete lleva el registry en el depot de sistema y el artefacto en
+`share/julia/termux/artifacts`. Un patch pequeño de Pkg hace que el primer
+`Pkg.add` instale `General` si solo encontró el registry de Termux. El override
+usa el prefijo final `/data/data/com.termux/files/usr`, no el directorio temporal
+que el workflow usa para editar el `.deb`.
+
+Verificado hasta ahora: `scripts/inject-termux-defaults.sh` pudo modificar e
+inspeccionar un `.deb` fixture, validar el SHA256 del FFTW publicado, aplicar el
+patch de Pkg y repetirse sin duplicar el registry. `scripts/device-smoke.sh
+--network` ahora reserva un depot limpio y comprueba el primer `Pkg.add("FFTW")`.
+La prueba Julia en el dispositivo y la nueva release siguen pendientes; el tag
+`julia-bionic-preview-20261130` no fue modificado.
 
 ---
 

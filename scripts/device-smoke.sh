@@ -7,7 +7,8 @@
 # Usage:
 #   bash scripts/device-smoke.sh <bundle> [--network] [--runtests [tags]]
 #     <bundle>  path or URL to a .deb, .pkg.tar.xz, or a .tar.gz/.zip holding them
-#     --network also exercise Pkg downloads (needs network + a registry)
+#     --network also tests a first-run FFTW install using the package's bundled
+#               Termux registry, system artifact override, and automatic General setup
 #     --runtests run parts of Julia's own test suite through tcr
 #   SMOKE_KEEP=1  keep the workdir (default: removed on exit, always)
 set -uo pipefail
@@ -51,7 +52,10 @@ if [ "${avail_kb:-0}" -lt 614400 ]; then
 	exit 1
 fi
 
-export JULIA_DEPOT_PATH="$WORK/depot"
+# The empty final component includes Julia's bundled system depots.  The smoke
+# keeps user data isolated while still exercising the factory-installed registry
+# and artifact override under $PREFIX/share/julia.
+export JULIA_DEPOT_PATH="$WORK/depot:"
 export JULIA_COMPILED_CACHE_PATH="$WORK/cache"
 export TMPDIR="$WORK"
 mkdir -p "$JULIA_DEPOT_PATH" "$JULIA_COMPILED_CACHE_PATH"
@@ -267,6 +271,37 @@ m === nothing && error("regex did not match")
 println("regex+jit ok")
 '
 if [ "$NETWORK" = 1 ]; then
+	# Use a separate empty depot and make this the first Pkg operation.  This proves
+	# a fresh install discovers the system TermuxRegistry, installs General itself,
+	# resolves the bionic JLLWrappers fork, and loads the packaged FFTW artifact.
+	check_factory_fftw() {
+		local name=factory_fftw log="$WORK/out.factory_fftw.log" rc
+		mkdir -p "$WORK/factory-depot" "$WORK/factory-cache"
+		run_limited "${TIMEOUT:-900}" env \
+			JULIA_DEPOT_PATH="$WORK/factory-depot:" \
+			JULIA_COMPILED_CACHE_PATH="$WORK/factory-cache" \
+			julia --startup=no -e '
+using Pkg, Test
+Pkg.activate(mktempdir())
+Pkg.add("FFTW")
+wrappers = Pkg.dependencies()[Base.UUID("692b3bcd-3c85-4b1f-b108-f13ce0eb3210")]
+@test wrappers.version == v"1.8.2"
+using FFTW
+x = ComplexF64[1, 2, 3, 4]
+@test ifft(fft(x)) ≈ x
+println("FFTW first-run install: PASS")
+' >"$log" 2>&1
+		rc=$?
+		if [ "$rc" -eq 0 ]; then
+			printf 'PASS  %s\n' "$name"
+			pass=$((pass + 1))
+		else
+			printf 'FAIL  %s (rc=%s)\n' "$name" "$rc"
+			sed -e 's|^|        |' "$log" | head -20
+			fail=$((fail + 1))
+		fi
+	}
+	check_factory_fftw
 	check pkg_add '
 using Pkg
 Pkg.activate(mktempdir())
@@ -292,9 +327,8 @@ else
 	echo "SKIP  Pkg network tests (pass --network to run them)"
 fi
 check sharedarrays_sockets 'using SharedArrays, Sockets, Distributed; println("ok")'
-# FFTW is not a stdlib in Julia 1.12 either, and its FFTW_jll artifact has no
-# Android build, so it cannot be exercised here.  Unicode and Printf stand in for
-# the same "stdlib that calls into C" surface.
+# Unicode and Printf cover the stdlib surface; FFTW's external package and its
+# factory-installed bionic artifact are exercised by --network above.
 check unicode_printf '
 using Unicode, Printf, Test
 @test Unicode.normalize("cafe\u0301") == "café"

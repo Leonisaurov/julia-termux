@@ -43,12 +43,17 @@ publicado también pasó bajo Docker/QEMU el arranque, el smoke de BLAS,
 SparseArrays/SuiteSparse y LibGit2, y una FFT real a través de `FFTW_jll`.
 En Termux físico ya pasan el smoke base de Julia y `Pkg.add("FFTW")` con
 `fft/ifft` reales, usando el artefacto bionic publicado y el override del JLL.
-La batería completa del dispositivo y los 37 overrides aún están pendientes.
+La release que está publicada todavía requería esa configuración manual. El
+workflow de distribución ya está preparado para incluir TermuxRegistry,
+`JLLWrappers` 1.8.2, el artefacto FFTW y su override dentro de los paquetes; falta
+generar y validar una nueva pre-release con esa integración. El smoke de primera
+instalación está añadido a `scripts/device-smoke.sh --network`.
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; paquete anterior, smoke histórico 21/21 |
-| Candidata bionic | Pre-release descargable `julia-bionic-preview-20261130` |
+| Candidata bionic publicada | `julia-bionic-preview-20261130`; requiere todavía el bootstrap manual de FFTW |
+| Integración de fábrica | Implementada en el workflow; paquete actualizado y prueba física pendientes |
 | Fallback de `Artifacts` para bionic | CI 5/5, incluida la plataforma host bionic |
 | Rebuild con el fallback | CI verde (`46426037535`); corrida de publicación con cache hit (`46439790432`) |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
@@ -150,11 +155,18 @@ Para una instalación nueva con dependencias aún no instaladas, usa
 `julia-1.12.6-0-aarch64.pkg.tar.xz` desde el mismo tag y ejecuta
 `pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz`.
 
-El 2026-11-30 se comprobó en un Termux real que Julia base y FFTW funcionan.
-Para FFTW se usaron `TermuxRegistry`, `JLLWrappers` 1.8.2 y el artefacto
-`fftw-bionic` con su override; esa configuración no viene dentro del `.deb`.
-La batería completa de `scripts/device-smoke.sh` y los 37 overrides aún deben
-validarse. Mantén el paquete estable a mano si necesitas volver atrás.
+La pre-release publicada el 2026-11-30 todavía necesita configurar FFTW a mano.
+Una vez que aparezca la nueva pre-release, esa parte vendrá en el `.deb` y el
+`.pkg.tar.xz`: el primer `Pkg.add("FFTW")` instalará `General` automáticamente
+y usará el artefacto bionic incluido. Compruébalo en Termux con:
+
+```bash
+bash scripts/device-smoke.sh <bundle> --network
+```
+
+El smoke usa un depot temporal limpio pero mantiene visibles los depots de
+sistema del paquete. El resto de la batería física y los otros JLLs siguen
+pendientes. Mantén `julia-latest` estable a mano si necesitas volver atrás.
 
 ## Cómo instalar la release estable actual
 

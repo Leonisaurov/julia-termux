@@ -8,8 +8,9 @@ y los 37 overrides en verde, y recién ahí publicar el paquete que ya está con
 `Base.BinaryPlatforms` reporta bionic; `JLLWrappers` 1.8.2 elige el wrapper `-gnu`; el nuevo
 fallback de `Artifacts` acepta la entrada GNU solo si el hash tiene override explícito. El rebuild
 y las sondas CI pasaron, y la pre-release `julia-bionic-preview-20261130` pasó el smoke QEMU,
-incluido FFTW_jll. La prueba en teléfono y los 37 overrides completos siguen pendientes; por eso
-`julia-latest` estable no se ha movido.
+incluido FFTW_jll. El workflow ya integra en el paquete el registry, patch de Pkg, artefacto FFTW
+y override necesarios para la primera prueba física; esa nueva pre-release y su validación en
+teléfono siguen pendientes. `julia-latest` estable no se ha movido.
 
 **Tech Stack:** Julia 1.12.6, Termux/bionic aarch64, el build de `julia-termux` (CI en runner arm64),
 `Artifacts`/`Base.BinaryPlatforms` como stdlibs dentro del sysimage, el registro propio
@@ -26,8 +27,14 @@ incluido FFTW_jll. La prueba en teléfono y los 37 overrides completos siguen pe
 - Termux físico (2026-11-30): el smoke base y una prueba con `Pkg.add("FFTW")` más `fft/ifft`
   pasaron usando `TermuxRegistry`, `JLLWrappers` 1.8.2, el artefacto `fftw-bionic` y su
   override UUID/nombre. `Pkg` también cargó después de actualizar curl/ngtcp2.
+- La release publicada no incluía esos defaults. `scripts/inject-termux-defaults.sh` ahora los
+  integra al `.deb` en el job de bundle y conserva la caché del build de Julia. Añade además el
+  patch que permite que Pkg descargue `General` aunque el registry de Termux ya esté instalado.
+  La inyección pasó con un `.deb` fixture, incluido el checksum y una segunda ejecución idempotente.
+- `scripts/device-smoke.sh --network` prueba FFTW con un depot temporal limpio y el depot del
+  sistema visible. Falta ejecutarlo físicamente contra el nuevo paquete.
 - Pendiente: correr `scripts/device-smoke.sh` completo en el teléfono y validar los 37
-  overrides/consumidores. El artefacto FFTW debe instalarse aparte del `.deb`.
+  overrides/consumidores.
 - `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de
   `Leonisaurov/tcr`, a prioridad baja y con topes de RSS/memoria disponible, para que la
   prueba no agote recursos del teléfono.

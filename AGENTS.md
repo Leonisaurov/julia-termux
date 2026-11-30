@@ -136,9 +136,11 @@ Termux pasó 21/21. La candidata bionic se reconstruyó y publicó como pre-rele
 `julia-bionic-preview-20261130` (runs `46426037535` y `46439790432`). CI pasa
 `Artifacts` 5/5 y `juliac`; el `.deb` pasa en QEMU arranque, BLAS, SparseArrays,
 SuiteSparse, LibGit2 y FFTW_jll/FFTW. En Termux real pasan el smoke base y una prueba
-`Pkg.add("FFTW")` con FFT; falta el smoke completo y validar los 37 overrides. FFTW requiere
-el `TermuxRegistry`, `JLLWrappers` 1.8.2 y el artefacto bionic/override publicados aparte del
-`.deb`. Mantén `julia-latest` sin cambios hasta la validación completa.
+`Pkg.add("FFTW")` con FFT; falta el smoke completo y validar los 37 overrides. La release
+actual todavía requiere bootstrap manual. El pipeline ya inyecta TermuxRegistry, el patch de
+Pkg que instala General si falta, el artefacto bionic y su override al generar el próximo
+`.deb`/`.pkg.tar.xz`; faltan el workflow y la prueba física de primera instalación. Mantén
+`julia-latest` sin cambios hasta la validación completa.
 
 ## Dónde mirar
 
