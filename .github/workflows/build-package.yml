@@ -25,9 +25,14 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Upload the bundle to the mutable julia-latest release (off by default: a green build is not the same claim as a published package)"
+        description: "Publish the bundle to a release (julia-latest is stable; other tags are prereleases)"
         type: boolean
         default: false
+      release_tag:
+        description: "Release tag to publish (julia-latest is stable; any other tag is a prerelease)"
+        type: string
+        required: false
+        default: julia-latest
 
 permissions:
   contents: write
@@ -722,7 +727,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish the mutable release
+    name: Publish Julia release
     needs: bundle
     # `github.event.inputs` rather than `inputs`: this job also runs for push events,
     # where the dispatch inputs do not exist at all.
@@ -735,7 +740,7 @@ jobs:
           name: julia-termux-bundle
           path: bundle
 
-      - name: Upload to the julia-latest release
+      - name: Upload to the selected release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -745,9 +750,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           COMMIT: ${{ github.sha }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-latest' }}
         run: |
           set -euo pipefail
           cd bundle
+          [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || {
+            echo "invalid release tag: $RELEASE_TAG" >&2
+            exit 2
+          }
           [ -s SHA256SUMS.txt ]
           ls julia_*_aarch64.deb julia-*.pkg.tar.xz julia-termux-aarch64.tar.gz
           cat > notes.md <<EOF
@@ -764,10 +774,18 @@ jobs:
           A green run here means the artifact was built and inspected, not that it works
           on a phone: run scripts/device-smoke.sh on the device for that.
           EOF
-          gh release delete julia-latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create julia-latest \
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG already exists; choose a new release_tag" >&2
+            exit 2
+          fi
+          release_flags=(--prerelease)
+          if [ "$RELEASE_TAG" = julia-latest ]; then
+            release_flags=(--latest)
+          fi
+          gh release create "$RELEASE_TAG" \
             julia_*_aarch64.deb julia-*.pkg.tar.xz \
             julia-termux-aarch64.tar.gz SHA256SUMS.txt notes.md \
             --title "Julia 1.12.6 for Termux (aarch64)" \
-            --latest \
+            --target "$COMMIT" \
+            "${release_flags[@]}" \
             --notes-file notes.md
