@@ -429,7 +429,9 @@ JULIAC_TRIM
 		--output-exe hello hello.jl ) >"$jlog" 2>&1 || jrc=$?
 	t1=$(date +%s)
 	if [ "$jrc" -eq 0 ] && [ -x "$jtdir/hello" ]; then
-		jout=$(timeout 30 "$jtdir/hello" 2>&1) || jrc=$?
+		# Bionic may write linkerconfig/tzdata notices to stderr in the CI rootfs.
+		# The compiled program's contract is its stdout and exit status.
+		jout=$(timeout 30 "$jtdir/hello" 2>"$jtdir/run.stderr") || jrc=$?
 	fi
 	if [ "$jrc" -eq 0 ] && [ "$jout" = "trim ok" ]; then
 		printf 'PASS  juliac_trim (%s s, %s bytes)\n' "$((t1 - t0))" "$(stat -c %s "$jtdir/hello")"
@@ -437,6 +439,9 @@ JULIAC_TRIM
 	else
 		printf 'FAIL  juliac_trim (rc=%s, output=%s)\n' "$jrc" "${jout:-none}"
 		sed -e 's|^|        |' "$jlog" | tail -20
+		if [ -s "$jtdir/run.stderr" ]; then
+			sed -e 's|^|        |' "$jtdir/run.stderr" | tail -10
+		fi
 		fail=$((fail + 1))
 	fi
 fi
