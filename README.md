@@ -37,11 +37,12 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
 
 La release estable `julia-latest` conserva el paquete anterior. La candidata
 con `HostPlatform().tags["libc"] == "bionic"` está disponible como pre-release
-[`julia-bionic-factory-preview-20261130`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261130).
+[`julia-bionic-factory-preview-20261130-r2`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261130-r2).
 Incluye de fábrica TermuxRegistry, `JLLWrappers` 1.8.2, el artefacto FFTW bionic,
-su override y el patch de Pkg que instala General automáticamente. El workflow
-reutilizó la caché de Julia y pasó la inspección del `.deb`, la paridad con el
-paquete pacman y la publicación. La release anterior
+su override y el patch de Pkg que instala General automáticamente al detectar que
+no está en los depots instalados. El workflow `46476708196` reutilizó la caché de
+Julia y pasó la inspección del `.deb`, la paridad con el paquete pacman y la
+publicación. La candidata de fábrica anterior fue sustituida por `r2`. La release
 `julia-bionic-preview-20261130` todavía requiere configurar FFTW manualmente.
 La prueba previa en Termux físico pasó `Pkg.add("FFTW")` y `fft/ifft` después de
 aplicar los ajustes a mano; falta confirmar el primer uso con esta release de
@@ -50,10 +51,10 @@ fábrica. El smoke está en `scripts/device-smoke.sh --network`.
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; paquete anterior, smoke histórico 21/21 |
-| Candidata bionic publicada | `julia-bionic-factory-preview-20261130`; defaults integrados |
+| Candidata bionic publicada | `julia-bionic-factory-preview-20261130-r2`; defaults integrados |
 | Integración de fábrica | `.deb` y pacman verificados; instalación limpia en teléfono pendiente |
 | Fallback de `Artifacts` para bionic | CI 5/5, incluida la plataforma host bionic |
-| Rebuild con el fallback | CI verde (`46426037535`); distribución integrada publicada en `46472499351` con cache hit |
+| Rebuild con el fallback | CI verde (`46426037535`); defaults integrados publicados en `46476708196` con cache hit |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
 | FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
 | Termux físico | Release anterior: FFTW pasa tras bootstrap manual; primera instalación de fábrica pendiente |
@@ -135,10 +136,10 @@ alcanza para compilar Julia. El teléfono **solo descarga, instala y prueba**.
 ## Descargar e instalar la candidata bionic
 
 En Termux con apt, descarga el `.deb` y sus checksums desde la
-[pre-release](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261130):
+[pre-release](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261130-r2):
 
 ```bash
-BASE=https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261130
+BASE=https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261130-r2
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -

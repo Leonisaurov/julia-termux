@@ -8,9 +8,9 @@ y los 37 overrides en verde, y recién ahí publicar el paquete que ya está con
 `Base.BinaryPlatforms` reporta bionic; `JLLWrappers` 1.8.2 elige el wrapper `-gnu`; el nuevo
 fallback de `Artifacts` acepta la entrada GNU solo si el hash tiene override explícito. El rebuild
 y las sondas CI pasaron, y la pre-release `julia-bionic-preview-20261130` pasó el smoke QEMU,
-incluido FFTW_jll. El paquete de fábrica `julia-bionic-factory-preview-20261130` ya integra
+incluido FFTW_jll. El paquete de fábrica `julia-bionic-factory-preview-20261130-r2` integra
 registry, patch de Pkg, artefacto FFTW y override; CI publicó ambos formatos con payload idéntico
-en el run `46472499351` y cache hit. Falta confirmar la instalación limpia y el primer
+en el run `46476708196` y cache hit. Falta confirmar la instalación limpia y el primer
 `Pkg.add("FFTW")` en Termux físico. `julia-latest` estable no se ha movido.
 
 **Tech Stack:** Julia 1.12.6, Termux/bionic aarch64, el build de `julia-termux` (CI en runner arm64),
@@ -34,9 +34,11 @@ en el run `46472499351` y cache hit. Falta confirmar la instalación limpia y el
   La inyección pasó con un `.deb` fixture, incluido el checksum y una segunda ejecución idempotente.
 - `scripts/device-smoke.sh --network` prueba FFTW con un depot temporal limpio y el depot del
   sistema visible. Falta ejecutarlo físicamente contra el nuevo paquete.
-- El run `46472499351` reutilizó la caché, inyectó los defaults, pasó la comprobación de paridad
-  `.deb`/pacman y publicó `julia-bionic-factory-preview-20261130`; falta ejecutar la prueba de
-  primera instalación en el teléfono.
+- El run `46472499351` publicó una primera candidata de fábrica, luego marcada como sustituida
+  por una comparación incompleta de UUIDs.
+- El run `46476708196` corrigió la detección de General, reutilizó la caché, inyectó los defaults,
+  pasó la comprobación de paridad `.deb`/pacman y publicó `julia-bionic-factory-preview-20261130-r2`.
+  Falta ejecutar la prueba de primera instalación en el teléfono.
 - Pendiente: correr `scripts/device-smoke.sh` completo en el teléfono y validar los 37
   overrides/consumidores.
 - `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de
