@@ -1,6 +1,5 @@
-# The bionic artifacts this port consumes instead of the glibc ones: FFTW, LERC and
-# gettext-runtime.  Each of them exists because the system cannot satisfy its JLL, and each is
-# described in Yggdrasil-termux/tools/jlls-built-artifacts.txt with the evidence.
+# The bionic artifacts this port consumes instead of the glibc ones: FFTW, LERC,
+# gettext-runtime and oneTBB. Each fills a JLL artifact gap on Android/Bionic.
 #
 # Deliberately separate from the julia build: minutes instead of an hour, its own concurrency
 # group per recipe, and it never touches packages/julia/** (so it cannot invalidate that

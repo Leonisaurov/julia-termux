@@ -19,6 +19,8 @@ done
 
 FFTW_URL="https://github.com/Leonisaurov/julia-termux/releases/download/fftw-bionic/fftw-bionic-3.3.11-aarch64.tar.gz"
 FFTW_SHA256="3c3e8f5081a111befb7f68d46e9aa1f8dd8168cde43d35f64bb62a4918907ec0"
+ONETBB_URL="https://github.com/Leonisaurov/julia-termux/releases/download/onetbb-bionic/onetbb-bionic-2023.1.0-aarch64.tar.gz"
+ONETBB_SHA256="2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0"
 PREFIX_REL="data/data/com.termux/files/usr"
 TMPBASE="${TMPDIR:-/tmp}"
 [ -d "$TMPBASE" ] && [ -w "$TMPBASE" ] || TMPBASE=/tmp
@@ -32,6 +34,8 @@ REGISTRY="$PKG_PREFIX/share/julia/registries/TermuxRegistry"
 STDLIB="$PKG_PREFIX/share/julia/stdlib/v1.12"
 ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/fftw-bionic"
 INSTALLED_ARTIFACT="$TERMUX_PREFIX/share/julia/termux/artifacts/fftw-bionic"
+ONETBB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
+INSTALLED_ONETBB="$TERMUX_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
 OVERRIDES="$PKG_PREFIX/share/julia/artifacts/Overrides.toml"
 
 [ -d "$STDLIB/Pkg/src/Registry" ] || {
@@ -66,6 +70,19 @@ fi
 	exit 5
 }
 
+mkdir -p "$(dirname "$ONETBB_ARTIFACT")"
+if [ ! -f "$ONETBB_ARTIFACT/lib/libtbb.so.12" ]; then
+	curl --fail --location --retry 3 --output "$WORK/onetbb-bionic.tar.gz" "$ONETBB_URL"
+	echo "$ONETBB_SHA256  $WORK/onetbb-bionic.tar.gz" | sha256sum -c -
+	tar -xzf "$WORK/onetbb-bionic.tar.gz" -C "$(dirname "$ONETBB_ARTIFACT")" --no-same-owner
+fi
+for lib in libtbb.so.12 libtbbmalloc.so.2 libtbbmalloc_proxy.so.2; do
+	[ -f "$ONETBB_ARTIFACT/lib/$lib" ] || {
+		echo "oneTBB bionic artifact is missing $lib" >&2
+		exit 5
+	}
+done
+
 mkdir -p "$(dirname "$OVERRIDES")"
 if [ -f "$OVERRIDES" ]; then
 	if grep -Fq '[f5851436-0d7a-5f13-b9de-f02708fd171a]' "$OVERRIDES"; then
@@ -87,11 +104,25 @@ FFTW = "$INSTALLED_ARTIFACT"
 EOF
 fi
 
+if grep -Fq '[1317d2d5-d96f-522e-a858-c73665f53c3e]' "$OVERRIDES"; then
+	grep -Fq "oneTBB = \"$INSTALLED_ONETBB\"" "$OVERRIDES" || {
+		echo "conflicting oneTBB_jll override already exists in $OVERRIDES" >&2
+		exit 6
+	}
+else
+	cat >> "$OVERRIDES" <<EOF
+
+[1317d2d5-d96f-522e-a858-c73665f53c3e]
+oneTBB = "$INSTALLED_ONETBB"
+EOF
+fi
+
 mkdir -p "$PKG_PREFIX/share/julia/termux"
 cat > "$PKG_PREFIX/share/julia/termux/factory-support-v1" <<EOF
 TermuxRegistry: bundled bionic JLLWrappers fallback
 Pkg: fetch General automatically when only TermuxRegistry is installed
 FFTW: $FFTW_SHA256
+oneTBB: $ONETBB_SHA256
 EOF
 
 INSTALLED_SIZE="$(du -sk "$WORK/root/data" | awk '{print $1}')"

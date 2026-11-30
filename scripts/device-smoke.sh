@@ -7,7 +7,7 @@
 # Usage:
 #   bash scripts/device-smoke.sh <bundle> [--network] [--runtests [tags]]
 #     <bundle>  path or URL to a .deb, .pkg.tar.xz, or a .tar.gz/.zip holding them
-#     --network also tests a first-run FFTW install using the package's bundled
+#     --network also tests a first-run FFTW + oneTBB install using the package's bundled
 #               Termux registry, system artifact override, and automatic General setup
 #     --runtests run parts of Julia's own test suite through tcr
 #   SMOKE_KEEP=1  keep the workdir (default: removed on exit, always)
@@ -273,9 +273,9 @@ println("regex+jit ok")
 if [ "$NETWORK" = 1 ]; then
 	# Use a separate empty depot and make this the first Pkg operation.  This proves
 	# a fresh install discovers the system TermuxRegistry, installs General itself,
-	# resolves the bionic JLLWrappers fork, and loads the packaged FFTW artifact.
+	# resolves the bionic JLLWrappers fork, and loads the packaged FFTW and oneTBB artifacts.
 	check_factory_fftw() {
-		local name=factory_fftw log="$WORK/out.factory_fftw.log" rc
+		local name=factory_fftw_onetbb log="$WORK/out.factory_fftw_onetbb.log" rc
 		mkdir -p "$WORK/factory-depot" "$WORK/factory-cache"
 		run_limited "${TIMEOUT:-900}" env \
 			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
@@ -283,13 +283,16 @@ if [ "$NETWORK" = 1 ]; then
 			julia --startup=no -e '
 using Pkg, Test
 Pkg.activate(mktempdir())
-Pkg.add("FFTW")
+Pkg.add(["FFTW", "oneTBB_jll"])
 wrappers = Pkg.dependencies()[Base.UUID("692b3bcd-3c85-4b1f-b108-f13ce0eb3210")]
 @test wrappers.version == v"1.8.2"
-using FFTW
+using FFTW, oneTBB_jll
+@test oneTBB_jll.libtbb != C_NULL
+@test oneTBB_jll.libtbbmalloc != C_NULL
+@test oneTBB_jll.libtbbmalloc_proxy != C_NULL
 x = ComplexF64[1, 2, 3, 4]
 @test ifft(fft(x)) ≈ x
-println("FFTW first-run install: PASS")
+println("FFTW + oneTBB first-run install: PASS")
 ' >"$log" 2>&1
 		rc=$?
 		if [ "$rc" -eq 0 ]; then
@@ -328,7 +331,7 @@ else
 fi
 check sharedarrays_sockets 'using SharedArrays, Sockets, Distributed; println("ok")'
 # Unicode and Printf cover the stdlib surface; FFTW's external package and its
-# factory-installed bionic artifact are exercised by --network above.
+# factory-installed bionic artifacts are exercised by --network above.
 check unicode_printf '
 using Unicode, Printf, Test
 @test Unicode.normalize("cafe\u0301") == "café"

@@ -727,7 +727,14 @@ jobs:
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
           grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \
             "$JULIA_DATA/artifacts/Overrides.toml"
+          test -s "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbb.so.12"
+          test -s "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc.so.2"
+          test -s "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc_proxy.so.2"
+          grep -Fq 'oneTBB = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/onetbb-bionic"' \
+            "$JULIA_DATA/artifacts/Overrides.toml"
           test -s "$JULIA_DATA/termux/factory-support-v1"
+          grep -Fq 'oneTBB: 2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0' \
+            "$JULIA_DATA/termux/factory-support-v1"
           mkdir -p "$RUNNER_TEMP/pacx"
           tar -xf julia-*.pkg.tar.xz -C "$RUNNER_TEMP/pacx"
           diff <(cd "$RUNNER_TEMP/debx" && find . | sort) \
