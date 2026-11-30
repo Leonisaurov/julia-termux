@@ -44,25 +44,26 @@ automáticamente al detectar que no está en los depots instalados. El workflow
 `46510315034` reutilizó el paquete Julia cacheado y verificó el bundle antes de
 publicar r3. La candidata de fábrica anterior era `r2`. La release
 `julia-bionic-preview-20261130` todavía requiere configurar FFTW manualmente.
-En Termux físico, `r2` ya pasó el primer `Pkg.add("FFTW")` desde un depot vacío y
-el round-trip `fft/ifft`, sin bootstrap manual. Esa salida también reveló que
-`oneTBB_jll` no tiene artefacto Android upstream. Ya se construyó oneTBB para
-Bionic y pasó una prueba nativa que carga sus tres bibliotecas y ejecuta
-`parallel_for` (run `46509227678`). El run `46510315034` integró ese artefacto,
-verificó el bundle y publicó la candidata r3. Falta confirmar la primera carga
-en un Termux físico.
+En Termux físico, `r2` pasó el primer `Pkg.add("FFTW")` desde un depot vacío, pero
+marcó `oneTBB_jll` con `✗`: upstream no publica un artefacto Android. Se construyó
+oneTBB para Bionic y pasó una prueba nativa que carga sus tres bibliotecas y ejecuta
+`parallel_for` (run `46509227678`). El run `46510315034` integró el artefacto y
+publicó r3. El usuario confirmó después desde un depot vacío que `FFTW` y los tres
+productos de `oneTBB_jll` precompilan/cargan y que el round-trip FFT funciona:
+**`FFTW + oneTBB first-run: PASS`**. El smoke completo y los otros 37 overrides
+siguen pendientes.
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; paquete anterior, smoke histórico 21/21 |
 | Candidata bionic publicada | `julia-bionic-factory-preview-20261130-r3`; defaults, FFTW y oneTBB integrados |
 | Artefacto bionic de oneTBB | Construido, publicado e integrado; aceptación nativa y CI pasaron |
-| Integración de fábrica | r3: `.deb` y pacman verificados; r2: primer `Pkg.add("FFTW")` limpio pasó en teléfono |
+| Integración de fábrica | r3: `.deb`/pacman verificados; `FFTW` + `oneTBB_jll` first-run pasa en teléfono |
 | Fallback de `Artifacts` para bionic | CI 5/5, incluida la plataforma host bionic |
 | Rebuild con el fallback | CI verde (`46426037535`); defaults integrados publicados en `46476708196` con cache hit |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
 | FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
-| Termux físico | r2: FFTW pasa; falta probar que r3 precompile `oneTBB_jll` sin errores |
+| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
 `PROGRESS.md` y `PLAN-plataforma-bionic.md`.

@@ -15,8 +15,9 @@ en el run `46476708196` y cache hit. El primer `Pkg.add("FFTW")` desde un depot 
 real ya pasaron en Termux físico con `r2`. La misma prueba detectó que `oneTBB_jll` no tiene
 artefacto Android upstream. El artefacto Bionic propio pasó la carga de sus tres productos y
 `parallel_for` en el run `46509227678`; el run `46510315034` publicó el paquete de fábrica `r3`
-tras verificar el bundle. Falta confirmación física, ejecutar el smoke completo y validar los
-otros 37 overrides. `julia-latest` estable no se ha movido.
+tras verificar el bundle. El usuario confirmó en Termux físico `FFTW + oneTBB first-run: PASS`
+desde un depot vacío. Falta ejecutar el smoke completo y validar los otros 37 overrides.
+`julia-latest` estable no se ha movido.
 
 **Tech Stack:** Julia 1.12.6, Termux/bionic aarch64, el build de `julia-termux` (CI en runner arm64),
 `Artifacts`/`Base.BinaryPlatforms` como stdlibs dentro del sysimage, el registro propio
@@ -47,7 +48,8 @@ otros 37 overrides. `julia-latest` estable no se ha movido.
 - `oneTBB_jll` fallaba porque General no ofrece un artefacto Android. El run `46509227678` compiló
   oneTBB 2023.1.0 para Bionic y pasó la carga de `libtbb.so.12`, `libtbbmalloc.so.2`,
   `libtbbmalloc_proxy.so.2` y `parallel_for`. La candidata `r3` añade su override; el run
-  `46510315034` publicó el paquete tras comprobar el bundle. Falta la prueba física de instalación limpia.
+  `46510315034` publicó el paquete tras comprobar el bundle. El usuario confirmó luego la prueba
+  física limpia de `FFTW` y `oneTBB_jll`; falta correr la batería completa.
 - Pendiente: correr `scripts/device-smoke.sh` completo en el teléfono y validar los 37
   overrides/consumidores.
 - `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de

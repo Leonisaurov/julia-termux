@@ -39,7 +39,8 @@ precompilación; no bloqueó FFTW. La causa es que oneTBB_jll 2023.1.0+0 no defi
 un artefacto Android y su wrapper intenta cargar tres productos que no
 están disponibles para Bionic. El artefacto Bionic propio pasó la aceptación nativa
 (run `46509227678`); la integración en el paquete y candidata r3 pasó CI y se publicó
-en el run `46510315034`. Falta confirmar en el teléfono y ejecutar la batería completa,
+en el run `46510315034`. El usuario confirmó después en el teléfono el first-run
+limpio de FFTW y oneTBB. Falta ejecutar la batería completa,
 además de validar los otros 37 overrides y consumidores.
 
 | Pieza | Estado |
@@ -51,8 +52,8 @@ además de validar los otros 37 overrides y consumidores.
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
 | Publicación | `r2` con defaults corregidos publicada con cache hit en `46476708196`; `r3` con oneTBB publicada en `46510315034` |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
-| oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa y paquete r3 integrado; confirmación física pendiente |
-| Termux físico | r2: primer `Pkg.add("FFTW")` y FFT pasan; smoke completo y 37 overrides pendientes |
+| oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa; `oneTBB_jll` carga en Termux físico con r3 |
+| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
 | Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
 
 ## 2026-11-30 — Preparar el bootstrap de paquetes de fábrica
@@ -1307,4 +1308,13 @@ subpaquete no se compartió. La causa se aisló al revisar los metadatos: el
 - El inyector de defaults fija ese checksum, agrega el override para el UUID de
   oneTBB_jll y comprueba los tres productos. `device-smoke.sh --network` instala
   explícitamente `FFTW` y `oneTBB_jll` en el depot vacío. El run `46510315034`
-  publicó r3 con verificación de CI verde; todavía falta confirmar este arreglo en el teléfono.
+  publicó r3 con verificación de CI verde.
+
+## 2026-11-30 — First-run de FFTW y oneTBB confirmado en Termux
+
+El usuario instaló la candidata r3 y repitió desde un depot nuevo el comando de
+verificación que añade `FFTW` y `oneTBB_jll`, carga explícitamente los tres productos
+de oneTBB y prueba `ifft(fft(x)) ≈ x`. El log informó 10 dependencias precompiladas,
+no mostró fallos de `oneTBB_jll` y terminó con **`FFTW + oneTBB first-run: PASS`**.
+Quedan pendientes el smoke completo del repositorio y la validación de los otros
+37 overrides/consumidores.
