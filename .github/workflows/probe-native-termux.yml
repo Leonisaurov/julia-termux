@@ -156,14 +156,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ROOT=/data/data/com.termux/files/usr
-          mkdir -p "$ROOT/share/julia/registries"
-          if [ ! -d "$ROOT/share/julia/registries/General" ]; then
+          registry="$RUNNER_TEMP/julia-smoke-general"
+          if [ ! -d "$registry" ]; then
             GIT_TERMINAL_PROMPT=0 /usr/bin/git clone --depth 1 --quiet \
               https://github.com/JuliaRegistries/General.git \
-              "$ROOT/share/julia/registries/General"
+              "$registry"
           fi
-          ls -ld "$ROOT/share/julia/registries/General"
+          ls -ld "$registry"
 
       - name: Download and verify the r3 bundle
         shell: bash
@@ -197,6 +196,7 @@ jobs:
           . "$HOME/.termux-builder-env.sh"
           set +o allexport
           export SMOKE_DF="$TERMUX_BUILDER_HOSTBIN/df"
+          export SMOKE_GENERAL_REGISTRY="$RUNNER_TEMP/julia-smoke-general"
           "$PREFIX/bin/bash" scripts/device-smoke.sh \
             "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
             --runtests
