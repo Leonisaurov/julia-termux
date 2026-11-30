@@ -56,12 +56,41 @@ export JULIA_COMPILED_CACHE_PATH="$WORK/cache"
 export TMPDIR="$WORK"
 mkdir -p "$JULIA_DEPOT_PATH" "$JULIA_COMPILED_CACHE_PATH"
 
+# Keep every Julia process in this smoke low priority and bounded. The defaults
+# leave headroom for Termux and other apps; users can raise them for larger
+# devices with TCR_RSS_LIMIT_MB / TCR_MIN_RAM_MB / TCR_JOBS.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TCR_BIN="${TCR_BIN:-$SCRIPT_DIR/tcr}"
+if [ ! -f "$TCR_BIN" ]; then
+	TCR_BIN="$(command -v "$TCR_BIN" 2>/dev/null || true)"
+fi
+if [ -z "$TCR_BIN" ] || [ ! -f "$TCR_BIN" ]; then
+	echo "required resource limiter not found: scripts/tcr (clone the complete repository)" >&2
+	exit 1
+fi
+TCR_NICE="${TCR_NICE:-19}"
+TCR_JOBS="${TCR_JOBS:-1}"
+TCR_RSS_LIMIT_MB="${TCR_RSS_LIMIT_MB:-1536}"
+TCR_MIN_RAM_MB="${TCR_MIN_RAM_MB:-512}"
+export JULIA_NUM_THREADS="${JULIA_NUM_THREADS:-$TCR_JOBS}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-1}"
+
+run_limited() {
+	local seconds="$1"
+	shift
+	timeout "$seconds" bash "$TCR_BIN" \
+		-n "$TCR_NICE" -j "$TCR_JOBS" \
+		-m "$TCR_RSS_LIMIT_MB" -r "$TCR_MIN_RAM_MB" -- "$@"
+}
+
 inst="$(dirname "$0")/install-deps.sh"
 [ -f "$inst" ] || inst=""
 
 echo "== julia device smoke $(date -u +%FT%TZ) =="
 echo "bundle: $BUNDLE"
 echo "free: $((avail_kb / 1024)) MB"
+echo "limits: nice=$TCR_NICE jobs=$TCR_JOBS rss=${TCR_RSS_LIMIT_MB}MB reserve=${TCR_MIN_RAM_MB}MB"
 
 DLDIR="$WORK/dl"
 mkdir -p "$DLDIR"
@@ -117,8 +146,8 @@ check() {
 	# A julia flag is not an expression: `julia -e '--version'` is a ParseError,
 	# not a version check.  Anything starting with `--` goes to julia directly.
 	case "$code" in
-	--*) timeout "${TIMEOUT:-900}" julia --startup=no "$code" >"$log" 2>&1 ;;
-	*) timeout "${TIMEOUT:-900}" julia --startup=no -e "$code" >"$log" 2>&1 ;;
+	--*) run_limited "${TIMEOUT:-900}" julia --startup=no "$code" >"$log" 2>&1 ;;
+	*) run_limited "${TIMEOUT:-900}" julia --startup=no -e "$code" >"$log" 2>&1 ;;
 	esac
 	rc=$?
 	if [ "$rc" -eq 0 ]; then
@@ -302,7 +331,7 @@ println("llvm emitted ", length(ir), " chars")
 # a packaged tool that does not exist is a defect no other check here can see.
 if command -v juliac >/dev/null 2>&1; then
 	jlog="$WORK/out.juliac.log"
-	if timeout "${TIMEOUT:-900}" juliac --help >"$jlog" 2>&1 && grep -q 'output-exe' "$jlog"; then
+	if run_limited "${TIMEOUT:-900}" juliac --help >"$jlog" 2>&1 && grep -q 'output-exe' "$jlog"; then
 		printf 'PASS  juliac_launcher\n'
 		pass=$((pass + 1))
 	else
@@ -345,11 +374,11 @@ JULIAC_TRIM
 	jout=""
 	t0=$(date +%s)
 	( cd "$jtdir" && JULIA_CC="${JULIA_CC:-clang -Wl,--allow-shlib-undefined}" \
-		timeout "${JULIAC_TIMEOUT:-600}" juliac --experimental --trim=safe \
+		run_limited "${JULIAC_TIMEOUT:-600}" juliac --experimental --trim=safe \
 		--output-exe hello hello.jl ) >"$jlog" 2>&1 || jrc=$?
 	t1=$(date +%s)
 	if [ "$jrc" -eq 0 ] && [ -x "$jtdir/hello" ]; then
-		jout=$("$jtdir/hello" 2>&1) || jrc=$?
+		jout=$(timeout 30 "$jtdir/hello" 2>&1) || jrc=$?
 	fi
 	if [ "$jrc" -eq 0 ] && [ "$jout" = "trim ok" ]; then
 		printf 'PASS  juliac_trim (%s s, %s bytes)\n' "$((t1 - t0))" "$(stat -c %s "$jtdir/hello")"
@@ -367,8 +396,6 @@ if [ "$RUNTESTS" = 1 ]; then
 		fail=$((fail + 1))
 	else
 		echo "-- running Julia test suite subsets through tcr (tags: $TEST_TAGS) --"
-		TCR="$(command -v tcr || echo "$HOME/.local/bin/tcr")"
-		[ -x "$TCR" ] || TCR=""
 		for tag in $TEST_TAGS; do
 			if [ ! -e "$PREFIX/share/julia/test/$tag.jl" ] && [ ! -d "$PREFIX/share/julia/test/$tag" ]; then
 				printf 'SKIP  runtests:%s (not in the installed test suite)\n' "$tag"
@@ -376,11 +403,7 @@ if [ "$RUNTESTS" = 1 ]; then
 			fi
 			log="$WORK/runtest.$tag.log"
 			code="Base.runtests([\"$tag\"]; ncores=1)"
-			if [ -n "$TCR" ]; then
-				timeout "${RUNTEST_TIMEOUT:-3600}" "$TCR" julia --startup=no -e "$code" >"$log" 2>&1
-			else
-				timeout "${RUNTEST_TIMEOUT:-3600}" julia --startup=no -e "$code" >"$log" 2>&1
-			fi
+			run_limited "${RUNTEST_TIMEOUT:-3600}" julia --startup=no -e "$code" >"$log" 2>&1
 			rc=$?
 			if [ "$rc" -eq 0 ]; then
 				printf 'PASS  runtests:%s\n' "$tag"

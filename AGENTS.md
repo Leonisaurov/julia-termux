@@ -45,13 +45,15 @@ materializado por `.github/actions/termux-builder/action.yml`.
 ## Presupuesto de la sesión (la regla cara)
 
 - **Ningún run de CI sin pasar antes el gate estático local.** Un run cuesta
-  ~49-55 min; el gate responde en segundos.
+  hasta 75 min sin caché (66 min de build medidos) o 12 min con el artefacto
+  cacheado; el gate responde en segundos.
 - **Un run = una hipótesis.** Declara la hipótesis en el commit y no mezcles
   cambios.
 - Ante un fallo: **diagnóstico completo antes de tocar código.** No recompiles a
   ciegas.
-- El teléfono **no compila Julia**: solo baixa, instala y prueba. Un build pesa
-  ~50 min y 11 GB de RAM no alcanzan.
+- El teléfono **no compila Julia**: solo descarga, instala y prueba. El último
+  rebuild del runner tardó 66 min (75 min el workflow); el hit de caché tardó
+  12 min. Un teléfono de 11 GB no alcanza para compilar Julia.
 
 ### Gate local obligatorio
 
@@ -76,8 +78,8 @@ fallo" de `PROGRESS.md`).
 - La clave de caché del artefacto es
   `julia-deb-v1-aarch64-<tp_sha>-<repo_stamp>-<hashFiles('packages/julia/**')>`
   (`build-package.yml:182,336`). **Tocar la receta o cualquier `*.patch` paga
-  ~45-52 min de reconstrucción.** Mientras un run esté midiendo una hipótesis, no
-  modifiques `packages/**`.
+  un rebuild completo** (66 min medidos en el último run). Mientras un run esté
+  midiendo una hipótesis, no modifiques `packages/**`.
 
 ## Publicación y salida
 
@@ -129,13 +131,13 @@ dlopens`.
 
 ## Estado actual (2026-11-30)
 
-La release `julia-latest` existe y su paquete pasó el smoke en Termux (21/21).
-El soporte `HostPlatform().tags["libc"] == "bionic"` se construyó en CI pero
-no se publicó: los JLLs aún necesitan el fallback de `Artifacts`. Este árbol ya
-contiene ese parche y una sonda 4/4 en Linux x86_64 y QEMU ARM64/bionic. El `.deb`
-publicado también arranca bajo QEMU y pasó BLAS, SuiteSparse y LibGit2. Falta
-reconstruir, probar los JLLs en el dispositivo y publicar. No describas esa parte
-como terminada hasta que `PROGRESS.md` registre la evidencia de CI y del dispositivo.
+La release estable `julia-latest` conserva el paquete anterior; su smoke histórico en
+Termux pasó 21/21. La candidata bionic se reconstruyó y publicó como pre-release
+`julia-bionic-preview-20261130` (runs `46426037535` y `46439790432`). CI pasa
+`Artifacts` 5/5 y `juliac`; el `.deb` pasa en QEMU arranque, BLAS, SparseArrays,
+SuiteSparse, LibGit2 y FFTW_jll/FFTW. Falta el smoke en el dispositivo real y validar
+los 37 overrides completos. Mantén `julia-latest` sin cambios hasta esa verificación
+y no describas la candidata como validada en Android.
 
 ## Dónde mirar
 

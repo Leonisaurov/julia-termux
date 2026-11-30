@@ -35,26 +35,23 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
 
 ## Estado actual (2026-11-30)
 
-La versión publicada `julia-latest` ya produce los tres artefactos y pasó el
-smoke en Termux (**21 comprobaciones, 0 fallos**). Esa release todavía reporta
-`HostPlatform().tags["libc"] == "glibc"`; los paquetes Julia puros funcionan,
-pero un JLL con binarios glibc no se puede cargar en Android.
-
-El soporte para reportar la plataforma real `bionic` se construyó en CI
-(`38168561427`), pero no se publicó porque el resolver `Artifacts` aún no podía
-elegir una entrada para ese host. Este árbol añade el fallback restringido a
-entradas glibc con override explícito y una sonda local/CI para comprobarlo.
-La sonda pasa **4/4** con Julia x86_64 y con Julia ARM64 sobre un rootfs bionic
-en QEMU. El paquete publicado también pasó en QEMU arranque, BLAS, SuiteSparse
-y LibGit2; falta reconstruir con el parche y validar los JLLs en un teléfono.
+La release estable `julia-latest` conserva el paquete anterior. La candidata
+con `HostPlatform().tags["libc"] == "bionic"` está disponible como pre-release
+[`julia-bionic-preview-20261130`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-preview-20261130).
+CI pasó el rebuild, la inspección, `Artifacts` **5/5** y `juliac`; el paquete
+publicado también pasó bajo Docker/QEMU el arranque, el smoke de BLAS,
+SparseArrays/SuiteSparse y LibGit2, y una FFT real a través de `FFTW_jll`.
+Falta el smoke en un teléfono Android real.
 
 | Pieza | Estado |
 |---|---|
-| Release `julia-latest` y smoke de Termux | Publicados; 21/21 comprobaciones pasan |
-| Plataforma bionic en `Base.BinaryPlatforms` | Build CI verde; aún no publicado |
-| Fallback de `Artifacts` para bionic | Parche local; sonda 4/4 en x86_64 y QEMU ARM64/bionic |
-| Rebuild de Julia con el fallback | Pendiente de CI |
-| Verificación bionic de JLLs en el dispositivo | Pendiente |
+| Release estable `julia-latest` | Conservada sin cambios; paquete anterior, smoke histórico 21/21 |
+| Candidata bionic | Pre-release descargable `julia-bionic-preview-20261130` |
+| Fallback de `Artifacts` para bionic | CI 5/5, incluida la plataforma host bionic |
+| Rebuild con el fallback | CI verde (`46426037535`); corrida de publicación con cache hit (`46439790432`) |
+| Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
+| FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
+| Smoke en Termux/Android real | Pendiente |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
 `PROGRESS.md` y `PLAN-plataforma-bionic.md`.
@@ -63,7 +60,8 @@ El registro fechado, los run IDs y los límites de lo demostrado están en
 
 ### 1. Gate local (obligatorio antes de cualquier run)
 
-Un run de CI cuesta ~49-55 min; el gate responde en segundos.
+Un rebuild nativo completo tardó 66 min; el workflow entero 75 min. Con cache hit,
+la corrida de publicación tardó 12 min. El gate estático local responde en segundos.
 
 ```bash
 bash scripts/lint-workflows.sh    # YAML parseable + bash -n en cada run: + uses: locales
@@ -125,13 +123,38 @@ directorio que el loader no mira. El detalle con marcas de tiempo está en
 
 ### 4. Por qué nunca se compila Julia en el teléfono
 
-El build pesa ~50 min de runner y con 11 GB de RAM del dispositivo no alcanza.
-El teléfono **solo baixa, instala y prueba**.
+El rebuild nativo tardó 66 min en el runner y el workflow completo 75 min; con
+cache hit, la corrida de publicación tardó 12 min. Un teléfono de 11 GB no
+alcanza para compilar Julia. El teléfono **solo descarga, instala y prueba**.
 
-## Cómo instalar la release actual
+## Descargar e instalar la candidata bionic
 
-La release actual se puede instalar así. Aún no incluye el soporte de JLL para
-`HostPlatform() == bionic` descrito arriba.
+En Termux con apt, descarga el `.deb` y sus checksums desde la
+[pre-release](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-preview-20261130):
+
+```bash
+BASE=https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-preview-20261130
+curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
+curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
+grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
+dpkg -i ./julia_1.12.6_aarch64.deb
+julia --version
+julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform())'
+```
+
+`dpkg -i` reinstala el mismo número de versión sobre el paquete que ya tengas.
+Para una instalación nueva con dependencias aún no instaladas, usa
+`apt install ./julia_1.12.6_aarch64.deb`. En Termux basado en pacman, descarga
+`julia-1.12.6-0-aarch64.pkg.tar.xz` desde el mismo tag y ejecuta
+`pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz`.
+
+Es una candidata para probar en el teléfono: QEMU valida el runtime bionic y el
+JLL de FFTW, pero no sustituye el smoke en el kernel Android real. Mantén el
+paquete estable a mano si necesitas volver atrás.
+
+## Cómo instalar la release estable actual
+
+`julia-latest` sigue disponible sin cambios:
 
 ```bash
 sha256sum -c SHA256SUMS.txt
@@ -158,10 +181,26 @@ bash scripts/device-diag.sh                                       # diagnóstico
 Ambos se corren **en Termux, nunca en CI**: CI construye, el dispositivo prueba.
 `scripts/device-smoke.sh` instala el paquete, comprueba checksums y ejecuta
 `--version`, `hello`, `dlpath` de los sonames versionados, BLAS/LinearAlgebra,
-SparseArrays/SuiteSparse/ARPACK, LibGit2, `Pkg.status()`, PCRE2 JIT, threads,
+SparseArrays/SuiteSparse, LibGit2, `Pkg.status()`, PCRE2 JIT, threads,
 codegen LLVM y, con `--runtests`, partes de la batería propia de Julia
 (`Base.runtests`) vía `tcr`. Su salida `SMOKE: PASS` es la definición de hecho:
 "compila" no es "funciona".
+
+ARPACK se marca como `SKIP` porque ya no forma parte de las stdlibs de Julia 1.12.
+
+El smoke incluye `scripts/tcr` (vendorizado desde
+[`Leonisaurov/tcr`](https://github.com/Leonisaurov/tcr)): todas las llamadas a
+Julia y `juliac` corren con prioridad `nice 19`, un job/hilo, un límite de RSS de
+1536 MB y una reserva mínima de 512 MB de memoria disponible. Si tu teléfono
+tiene más memoria, puedes ajustar los límites; por ejemplo:
+
+```bash
+TCR_RSS_LIMIT_MB=2048 TCR_MIN_RAM_MB=768 bash scripts/device-smoke.sh <bundle>
+```
+
+`TCR_JOBS` ajusta el número máximo de jobs e hilos. `TCR_NICE` también permite
+cambiar la prioridad. Si se alcanza un límite de memoria, `tcr` detiene el
+proceso de prueba para proteger el resto del sistema.
 
 ## Limitaciones y terreno minado
 
@@ -174,7 +213,7 @@ codegen LLVM y, con `--runtests`, partes de la batería propia de Julia
   empujar con un run en curso **lo cancela**.
 - **Caché**: la clave del artefacto incluye `hashFiles('packages/julia/**')`
   (`build-package.yml:182,336`). Tocar la receta o cualquier `*.patch` paga
-  ~45-52 min de reconstrucción.
+  un rebuild completo (66 min medidos en el último run).
 - **SONAMEs**: Termux publica librerías sin versión en el SONAME, mientras el
   fuente de Julia pide nombres glibc-style como literales (`base/gmp.jl:32` →
   `"libgmp.so.10"`) y `dlopen` de Android empareja el nombre de fichero. Lo

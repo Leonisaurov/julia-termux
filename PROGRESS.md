@@ -16,26 +16,28 @@ Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete publicado
 pasó **21/21 comprobaciones**. La documentación histórica debajo conserva las
 mediciones y causas de los fallos de build de octubre.
 
-El trabajo pendiente es hacer que JLLs con artefactos binarios funcionen cuando
-`HostPlatform()` reporte la libc real de Termux, `bionic`. El build de esa
-plataforma pasó en CI (`38168561427`), pero no se publicó: el resolver `Artifacts`
-no encontraba una entrada para bionic y abortaba antes de que JLLWrappers eligiera
-el wrapper.
+El fallback fail-closed de `Artifacts` quedó integrado en el paquete candidato:
+una entrada glibc solo se acepta en bionic cuando su hash tiene override explícito.
+El rebuild CI pasó (`46426037535`), con `Artifacts` **5/5** y `juliac`; la corrida
+de publicación (`46439790432`) reutilizó la caché sin recompilar y publicó la
+pre-release `julia-bionic-preview-20261130`. El paquete estable `julia-latest`
+sigue intacto.
 
-En este árbol añadí un fallback fail-closed: una entrada glibc solo se acepta para
-bionic cuando el hash tiene override explícito. La sonda con fixture pasa **4/4**
-contra el archivo fuente parcheado de Julia 1.12.6, tanto en x86_64 como con Julia
-ARM64 bajo QEMU y un rootfs bionic. El `.deb` publicado también pasó arranque,
-BLAS, SuiteSparse y LibGit2 bajo QEMU. Aún faltan un rebuild CI y la comprobación
-de JLLs en el dispositivo; `julia-latest` y el teléfono no se han actualizado.
+El `.deb` exacto de la pre-release pasó en Docker/QEMU ARM64 con rootfs Termux:
+arranque, host bionic, BLAS, SparseArrays/SuiteSparse, LibGit2, `FFTW_jll` con
+override y wrapper `-gnu`, carga de `libfftw3.so` y ejecución de un FFT por la API
+C. Falta ejecutar `scripts/device-smoke.sh` en un Android/Termux real y validar
+los 37 overrides y consumidores completos allí.
 
 | Pieza | Estado |
 |---|---|
-| Release `julia-latest` y smoke de Termux | Publicados; 21/21 comprobaciones pasan |
-| Build de `Base.BinaryPlatforms` con `libc=bionic` | CI verde (`38168561427`), no publicado |
-| Fallback bionic en `Artifacts` | Parche local; sonda 4/4 en x86_64 y QEMU ARM64/bionic |
-| Rebuild con el fallback | Pendiente de CI |
-| Verificación de JLLs bionic y publicación | Pendientes |
+| Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
+| Candidata bionic | Pre-release `julia-bionic-preview-20261130` |
+| Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de HostPlatform |
+| Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
+| Publicación | `46439790432`, cache hit, bundle consistente y release creada |
+| Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
+| Smoke en teléfono y 37 overrides | Pendientes |
 
 ---
 
@@ -1164,7 +1166,38 @@ JLL instalado en el teléfono.
 También pasan `bash -n` para los scripts de shell y `scripts/lint-workflows.sh` termina en
 `GATE: PASS`.
 
-**Pendiente de demostrar:** no se reconstruyó Julia con el parche, no se instaló el paquete
-actualizado en un teléfono y no se publicó nada. El ensayo `rehearse-recipe.sh` requiere un
-prefijo Termux de build completo; el rootfs QEMU usado aquí solo valida el runtime. Por eso
-`julia-latest` y el dispositivo siguen con la versión anterior (glibc).
+## 2026-11-30 — Rebuild bionic, candidata publicada y smoke QEMU
+
+- Run [`46426037535`](https://github.com/Leonisaurov/julia-termux/actions/runs/46426037535):
+  build nativo completo verde; inspección del `.deb`, sonda `Artifacts` **5/5** (incluido
+  `HostPlatform().tags["libc"] == "bionic"`) y `juliac --trim=safe` verdes. El paso largo de
+  compilación tardó 66 min; el workflow terminó en 75 min.
+- Run [`46439790432`](https://github.com/Leonisaurov/julia-termux/actions/runs/46439790432):
+  cache hit confirmado por la ejecución de `Install the juliac launcher`; `Build the package`
+  se omitió. Pasaron inspección, `Artifacts`, `juliac`, bundle y publicación en 12 min.
+- Pre-release pública:
+  [`julia-bionic-preview-20261130`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-preview-20261130).
+  El `.deb` SHA-256 es
+  `8fa6c8737127329754c4339eabecea2f1fee199d46cf0ce2066cf04f9d3f62be`; los tres assets
+  descargados pasan `SHA256SUMS.txt`. `julia-latest` estable no se movió.
+- El `.deb` exacto de la release arrancó en el rootfs Termux bajo Docker/QEMU ARM64: versión
+  1.12.6, host bionic y sonda `Artifacts` 5/5. También pasaron álgebra densa/BLAS,
+  SparseArrays/SuiteSparse, un commit temporal con LibGit2, `FFTW_jll` con override UUID/nombre
+  y wrapper `aarch64-linux-gnu.jl`, `dlopen` y una FFT real mediante la API C de FFTW.
+- QEMU user-mode no despacha automáticamente ejecutables ARM64 hijos. Para el smoke completo
+  se desactivaron las cachés de módulos; así pasaron los cálculos. Los intentos de precompilar
+  con el QEMU sin wrappers fallaban en `EPIPE`/`lld`; en el rootfs de prueba, wrappers
+  temporales para Julia y LLD permitieron precompilar SparseArrays y SuiteSparse. No se cambió
+  el paquete para hacer esta emulación.
+
+**Pendiente:** el smoke en un teléfono Android/Termux real, los 37 overrides y los consumidores
+completos. QEMU corre sobre el kernel Linux del host y no valida el kernel Android ni el
+linkerconfig del dispositivo. La pre-release se ofrece como candidata para esa prueba; no la
+describas como validada en teléfono. El paquete estable `julia-latest` sigue intacto.
+
+Para limitar consumo en esa prueba, `scripts/device-smoke.sh` ahora incluye el `tcr` clonado
+de `Leonisaurov/tcr` (commit `a2b6689`). Las llamadas a Julia/juliac usan prioridad baja,
+un job/hilo, máximo 1536 MB de RSS y guardia de 512 MB de memoria disponible; los umbrales
+se pueden subir con `TCR_RSS_LIMIT_MB`, `TCR_MIN_RAM_MB` y `TCR_JOBS`. Solo se validará su
+ejecución completa en Termux cuando el usuario corra el smoke: aquí se evita otra carga de
+QEMU o una compilación extensa.

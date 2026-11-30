@@ -4,13 +4,12 @@
 escriba a mano un `Overrides.toml`, con el artefacto equivocado imposible de colar: `Pkg.add("FFTW")`
 y los 37 overrides en verde, y recién ahí publicar el paquete que ya está construido.
 
-**Arquitectura:** el port tiene tres piezas. (1) El patch de plataforma en `Base.BinaryPlatforms`
-(hecho, construido, **sin publicar**) hace que el host sea *verdadero*: bionic. (2) El fork de
-`JLLWrappers` 1.8.2 (hecho, publicado en `TermuxRegistry`) hace que un host bionic elija el wrapper
-`-gnu`, que es agnóstico de la plataforma. (3) **Falta** que `Artifacts` encuentre la entrada del
-artefacto para bionic: hoy no matchea ninguna y el JLL muere *antes* de elegir wrapper. El patch de
-(3) cae a la entrada `-gnu` del mismo `arch`/`os` **sólo si ese hash está overridden** — fail-closed:
-sin override declarado, el error fuerte de hoy, que es lo seguro.
+**Estado actual (2026-11-30):** las tres piezas están en la candidata bionic. El patch de
+`Base.BinaryPlatforms` reporta bionic; `JLLWrappers` 1.8.2 elige el wrapper `-gnu`; el nuevo
+fallback de `Artifacts` acepta la entrada GNU solo si el hash tiene override explícito. El rebuild
+y las sondas CI pasaron, y la pre-release `julia-bionic-preview-20261130` pasó el smoke QEMU,
+incluido FFTW_jll. La prueba en teléfono y los 37 overrides completos siguen pendientes; por eso
+`julia-latest` estable no se ha movido.
 
 **Tech Stack:** Julia 1.12.6, Termux/bionic aarch64, el build de `julia-termux` (CI en runner arm64),
 `Artifacts`/`Base.BinaryPlatforms` como stdlibs dentro del sysimage, el registro propio
@@ -18,17 +17,20 @@ sin override declarado, el error fuerte de hoy, que es lo seguro.
 
 ## Estado de ejecución (2026-11-30)
 
-- Tarea 1: parche `stdlib-Artifacts-src-Artifacts.jl.patch` implementado en este árbol.
-- Tarea 2: `scripts/probe-artifacts-bionic.jl` añadido; pasa 4/4 con el parche aplicado al
-  fuente oficial de Julia 1.12.6 en Linux x86_64 y usando Julia ARM64 bajo QEMU con un
-  rootfs bionic. El `.deb` publicado también pasó en QEMU arranque, BLAS, SuiteSparse y LibGit2.
-- Workflow: la sonda corre sobre la Julia instalada antes del chequeo de `juliac`, tanto en
-  builds nuevos como en hits de caché.
-- Tareas 3–5: pendientes. No se ha reconstruido el paquete, probado en el teléfono ni publicado.
+- Tareas 1–2: parche y sonda implementados; la sonda CI pasa 5/5 con el paquete construido.
+- Tarea 3: rebuild verde en `46426037535`; `Artifacts` y `juliac --trim=safe` pasan.
+- Publicación de candidata: `46439790432` confirmó cache hit y publicó el tag de pre-release
+  `julia-bionic-preview-20261130`; no movió `julia-latest`.
+- QEMU: el `.deb` de esa release pasa arranque, host bionic, álgebra/BLAS,
+  SparseArrays/SuiteSparse, LibGit2, FFTW_jll y una FFT real por la API C.
+- Pendiente: smoke en teléfono Termux real y validar los 37 overrides/consumidores completos.
+- `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de
+  `Leonisaurov/tcr`, a prioridad baja y con topes de RSS/memoria disponible, para que la
+  prueba no agote recursos del teléfono.
 
 QEMU ejecuta sobre el kernel Linux del host y no valida Android ni sustituye la prueba física.
-La sonda confirma la selección y el cierre ante ausencia de override; la medición en el
-dispositivo y la aceptación del JLL completo siguen siendo necesarias antes de publicar.
+La pre-release sirve para probar en teléfono; mantén la publicación estable pendiente hasta
+que pase `scripts/device-smoke.sh` y la validación completa de overrides.
 
 ---
 
