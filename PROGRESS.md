@@ -26,8 +26,10 @@ sigue intacto.
 El `.deb` exacto de la pre-release pasó en Docker/QEMU ARM64 con rootfs Termux:
 arranque, host bionic, BLAS, SparseArrays/SuiteSparse, LibGit2, `FFTW_jll` con
 override y wrapper `-gnu`, carga de `libfftw3.so` y ejecución de un FFT por la API
-C. Falta ejecutar `scripts/device-smoke.sh` en un Android/Termux real y validar
-los 37 overrides y consumidores completos allí.
+C. En el teléfono real ya pasan el smoke base y `Pkg.add("FFTW")` con una FFT
+real, después de sincronizar las librerías de Termux y configurar el artefacto
+bionic publicado. Falta ejecutar la batería completa del dispositivo y validar
+los 37 overrides/consumidores allí.
 
 | Pieza | Estado |
 |---|---|
@@ -37,7 +39,7 @@ los 37 overrides y consumidores completos allí.
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
 | Publicación | `46439790432`, cache hit, bundle consistente y release creada |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
-| Smoke en teléfono y 37 overrides | Pendientes |
+| Termux físico | Julia base y FFTW pasan; smoke completo y 37 overrides pendientes |
 
 ---
 
@@ -1190,14 +1192,30 @@ También pasan `bash -n` para los scripts de shell y `scripts/lint-workflows.sh`
   temporales para Julia y LLD permitieron precompilar SparseArrays y SuiteSparse. No se cambió
   el paquete para hacer esta emulación.
 
-**Pendiente:** el smoke en un teléfono Android/Termux real, los 37 overrides y los consumidores
-completos. QEMU corre sobre el kernel Linux del host y no valida el kernel Android ni el
-linkerconfig del dispositivo. La pre-release se ofrece como candidata para esa prueba; no la
-describas como validada en teléfono. El paquete estable `julia-latest` sigue intacto.
+**Validación física parcial:** el 2026-11-30 el usuario confirmó en Termux real el smoke base
+(plataforma bionic, BLAS, SparseArrays y LibGit2) y `Pkg.add("FFTW")` seguido de `fft/ifft`:
+`FFTW: PASS`. Para FFTW usó `TermuxRegistry`, `JLLWrappers` 1.8.2, el artefacto bionic del
+release `fftw-bionic` y su override UUID/nombre. La configuración de ese artefacto es aparte
+del `.deb`; una instalación limpia todavía requiere aplicarla. La batería completa de
+`scripts/device-smoke.sh`, los 37 overrides y los consumidores siguen pendientes. QEMU tampoco
+valida el kernel Android ni el linkerconfig. El paquete estable `julia-latest` sigue intacto.
 
 Para limitar consumo en esa prueba, `scripts/device-smoke.sh` ahora incluye el `tcr` clonado
 de `Leonisaurov/tcr` (commit `a2b6689`). Las llamadas a Julia/juliac usan prioridad baja,
 un job/hilo, máximo 1536 MB de RSS y guardia de 512 MB de memoria disponible; los umbrales
-se pueden subir con `TCR_RSS_LIMIT_MB`, `TCR_MIN_RAM_MB` y `TCR_JOBS`. Solo se validará su
-ejecución completa en Termux cuando el usuario corra el smoke: aquí se evita otra carga de
-QEMU o una compilación extensa.
+se pueden subir con `TCR_RSS_LIMIT_MB`, `TCR_MIN_RAM_MB` y `TCR_JOBS`. El script completo aún
+no se ha corrido en Termux; la evidencia física anterior procede de pruebas manuales acotadas.
+
+## 2026-11-30 — FFTW verificado en Termux físico
+
+- Tras actualizar las librerías de Termux, `curl` informó `libcurl/8.23.0` y Julia pudo cargar
+  `Pkg` (`Pkg: OK`). Antes, `libcurl` no encontraba un símbolo de `ngtcp2`, un desajuste del
+  entorno Termux que impedía importar `Pkg`.
+- El primer `Pkg.add("FFTW")` sin el registro/artefacto portados falló como se esperaba: el
+  entorno solo había resuelto `JLLWrappers` 1.8.0 y no tenía override para el hash glibc.
+- Con `TermuxRegistry` y `JLLWrappers` 1.8.2, el artefacto publicado
+  [`fftw-bionic`](https://github.com/Leonisaurov/julia-termux/releases/tag/fftw-bionic) y el
+  override para `FFTW_jll`, `Pkg.add("FFTW")` instaló FFTW 1.10.0/FFTW_jll 3.3.12+0 y
+  `@test ifft(fft(x)) ≈ x` terminó con **`FFTW: PASS`**. La prueba usó un vector complejo de
+  cuatro elementos, un hilo y una tarea de precompilación.
+- Sigue pendiente ejecutar el smoke completo del repo en ese teléfono y validar los 37 JLLs.

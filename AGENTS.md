@@ -135,9 +135,10 @@ La release estable `julia-latest` conserva el paquete anterior; su smoke histór
 Termux pasó 21/21. La candidata bionic se reconstruyó y publicó como pre-release
 `julia-bionic-preview-20261130` (runs `46426037535` y `46439790432`). CI pasa
 `Artifacts` 5/5 y `juliac`; el `.deb` pasa en QEMU arranque, BLAS, SparseArrays,
-SuiteSparse, LibGit2 y FFTW_jll/FFTW. Falta el smoke en el dispositivo real y validar
-los 37 overrides completos. Mantén `julia-latest` sin cambios hasta esa verificación
-y no describas la candidata como validada en Android.
+SuiteSparse, LibGit2 y FFTW_jll/FFTW. En Termux real pasan el smoke base y una prueba
+`Pkg.add("FFTW")` con FFT; falta el smoke completo y validar los 37 overrides. FFTW requiere
+el `TermuxRegistry`, `JLLWrappers` 1.8.2 y el artefacto bionic/override publicados aparte del
+`.deb`. Mantén `julia-latest` sin cambios hasta la validación completa.
 
 ## Dónde mirar
 

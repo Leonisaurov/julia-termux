@@ -41,7 +41,9 @@ con `HostPlatform().tags["libc"] == "bionic"` está disponible como pre-release
 CI pasó el rebuild, la inspección, `Artifacts` **5/5** y `juliac`; el paquete
 publicado también pasó bajo Docker/QEMU el arranque, el smoke de BLAS,
 SparseArrays/SuiteSparse y LibGit2, y una FFT real a través de `FFTW_jll`.
-Falta el smoke en un teléfono Android real.
+En Termux físico ya pasan el smoke base de Julia y `Pkg.add("FFTW")` con
+`fft/ifft` reales, usando el artefacto bionic publicado y el override del JLL.
+La batería completa del dispositivo y los 37 overrides aún están pendientes.
 
 | Pieza | Estado |
 |---|---|
@@ -51,7 +53,7 @@ Falta el smoke en un teléfono Android real.
 | Rebuild con el fallback | CI verde (`46426037535`); corrida de publicación con cache hit (`46439790432`) |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
 | FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
-| Smoke en Termux/Android real | Pendiente |
+| Termux físico | Julia base y FFTW pasan; batería completa y 37 overrides pendientes |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
 `PROGRESS.md` y `PLAN-plataforma-bionic.md`.
@@ -148,9 +150,11 @@ Para una instalación nueva con dependencias aún no instaladas, usa
 `julia-1.12.6-0-aarch64.pkg.tar.xz` desde el mismo tag y ejecuta
 `pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz`.
 
-Es una candidata para probar en el teléfono: QEMU valida el runtime bionic y el
-JLL de FFTW, pero no sustituye el smoke en el kernel Android real. Mantén el
-paquete estable a mano si necesitas volver atrás.
+El 2026-11-30 se comprobó en un Termux real que Julia base y FFTW funcionan.
+Para FFTW se usaron `TermuxRegistry`, `JLLWrappers` 1.8.2 y el artefacto
+`fftw-bionic` con su override; esa configuración no viene dentro del `.deb`.
+La batería completa de `scripts/device-smoke.sh` y los 37 overrides aún deben
+validarse. Mantén el paquete estable a mano si necesitas volver atrás.
 
 ## Cómo instalar la release estable actual
 

@@ -23,14 +23,18 @@ incluido FFTW_jll. La prueba en teléfono y los 37 overrides completos siguen pe
   `julia-bionic-preview-20261130`; no movió `julia-latest`.
 - QEMU: el `.deb` de esa release pasa arranque, host bionic, álgebra/BLAS,
   SparseArrays/SuiteSparse, LibGit2, FFTW_jll y una FFT real por la API C.
-- Pendiente: smoke en teléfono Termux real y validar los 37 overrides/consumidores completos.
+- Termux físico (2026-11-30): el smoke base y una prueba con `Pkg.add("FFTW")` más `fft/ifft`
+  pasaron usando `TermuxRegistry`, `JLLWrappers` 1.8.2, el artefacto `fftw-bionic` y su
+  override UUID/nombre. `Pkg` también cargó después de actualizar curl/ngtcp2.
+- Pendiente: correr `scripts/device-smoke.sh` completo en el teléfono y validar los 37
+  overrides/consumidores. El artefacto FFTW debe instalarse aparte del `.deb`.
 - `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de
   `Leonisaurov/tcr`, a prioridad baja y con topes de RSS/memoria disponible, para que la
   prueba no agote recursos del teléfono.
 
-QEMU ejecuta sobre el kernel Linux del host y no valida Android ni sustituye la prueba física.
-La pre-release sirve para probar en teléfono; mantén la publicación estable pendiente hasta
-que pase `scripts/device-smoke.sh` y la validación completa de overrides.
+QEMU ejecuta sobre el kernel Linux del host y no valida Android. La prueba física parcial ya
+confirma Julia base y FFTW, pero mantén `julia-latest` estable sin cambios hasta que pase el
+smoke completo y la validación de los 37 overrides.
 
 ---
 
