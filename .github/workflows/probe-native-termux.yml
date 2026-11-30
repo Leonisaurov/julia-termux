@@ -158,8 +158,11 @@ jobs:
           set -euo pipefail
           ROOT=/data/data/com.termux/files/usr
           hosts="$ROOT/etc/hosts"
+          system_hosts=/system/etc/hosts
           mkdir -p "$(dirname "$hosts")"
           touch "$hosts"
+          sudo mkdir -p /system/etc
+          sudo touch "$system_hosts"
           for hostname in github.com pkg.julialang.org; do
             mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
             [ "${#ips[@]}" -gt 0 ] || { echo "host resolver returned no IPv4 address for $hostname" >&2; exit 1; }
@@ -169,9 +172,15 @@ jobs:
                   "$hosts"; then
                 printf '%s %s\n' "$ip" "$hostname" >> "$hosts"
               fi
+              if ! sudo awk -v ip="$ip" -v hostname="$hostname" \
+                  '$1 == ip { for (i = 2; i <= NF; i++) if ($i == hostname) found=1 } END { exit !found }' \
+                  "$system_hosts"; then
+                printf '%s %s\n' "$ip" "$hostname" | sudo tee -a "$system_hosts" > /dev/null
+              fi
             done
           done
           cat "$hosts"
+          sudo cat "$system_hosts"
           set -o allexport
           . "$HOME/.termux-builder-env.sh"
           set +o allexport
