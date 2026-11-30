@@ -185,7 +185,9 @@ jobs:
           JULIAC_TIMEOUT: 900
           RUNTEST_TIMEOUT: 1800
           TCR_JOBS: 1
-          TCR_RSS_LIMIT_MB: 1536
+          # Julia's cold stdlib precompile plus the upstream threads tag measured
+          # 1.63 GB RSS. Keep a hard cap, with room for those checks to complete.
+          TCR_RSS_LIMIT_MB: 1792
           TCR_MIN_RAM_MB: 512
           TCR_NICE: 19
           JULIA_PKG_OFFLINE: true
