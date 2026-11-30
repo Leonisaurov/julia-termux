@@ -136,6 +136,21 @@ jobs:
           set +o allexport
           "$PREFIX/bin/bash" scripts/rehearse-recipe.sh
 
+      - name: Add the platform libm aliases present on Termux devices
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT=/data/data/com.termux/files/usr
+          # Android's bootstrap leaves these unowned aliases in the prefix.
+          # The CI prefix is assembled from .debs only, so reproduce the two
+          # paths libjulia's Bionic DT_NEEDED entries can request.
+          for d in "$ROOT/lib/julia" "$ROOT/lib"; do
+            if [ ! -e "$d/libm.so" ]; then
+              ln -sfn /system/lib64/libm.so "$d/libm.so"
+            fi
+          done
+          ls -l "$ROOT/lib/julia/libm.so" "$ROOT/lib/libm.so"
+
       - name: Download and verify the r3 bundle
         shell: bash
         run: |
