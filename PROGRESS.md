@@ -11,10 +11,13 @@
 
 ## Resumen actual
 
-Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete publicado
-`julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; el smoke en el dispositivo
-pasó **21/21 comprobaciones**. La documentación histórica debajo conserva las
-mediciones y causas de los fallos de build de octubre.
+Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
+`julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; su smoke histórico pasó
+**21/21 comprobaciones**. La candidata r3 pasó ahora el smoke en un rootfs Bionic
+ARM64 en CI: **22 pass / 0 fail** (run `46537364440`). Esta no es una prueba del
+kernel de Android; el smoke completo en teléfono y los otros 37 overrides siguen
+pendientes. La documentación histórica debajo conserva las mediciones y causas de
+los fallos de build de octubre.
 
 El fallback fail-closed de `Artifacts` quedó integrado en el paquete candidato:
 una entrada glibc solo se acepta en bionic cuando su hash tiene override explícito.
@@ -40,7 +43,7 @@ un artefacto Android y su wrapper intenta cargar tres productos que no
 están disponibles para Bionic. El artefacto Bionic propio pasó la aceptación nativa
 (run `46509227678`); la integración en el paquete y candidata r3 pasó CI y se publicó
 en el run `46510315034`. El usuario confirmó después en el teléfono el first-run
-limpio de FFTW y oneTBB. Falta ejecutar la batería completa,
+limpio de FFTW y oneTBB. Falta ejecutar la batería completa en Android físico,
 además de validar los otros 37 overrides y consumidores.
 
 | Pieza | Estado |
@@ -53,8 +56,29 @@ además de validar los otros 37 overrides y consumidores.
 | Publicación | `r2` con defaults corregidos publicada con cache hit en `46476708196`; `r3` con oneTBB publicada en `46510315034` |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
 | oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa; `oneTBB_jll` carga en Termux físico con r3 |
+| Smoke de r3 en rootfs Bionic/ARM64 | CI `46537364440`: 22 pass / 0 fail; se omite el tag de estrés `threads` (>2 GB RSS) |
 | Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
 | Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
+
+## 2026-11-30 — Smoke r3 en rootfs Bionic
+
+El workflow `probe-native-termux.yml` pasó contra los assets publicados de r3 en
+un rootfs ARM64 Bionic materializado en CI (**22 pass / 0 fail**). Se verificaron
+hashes, instalación, Julia/BLAS/SparseArrays/SuiteSparse/LibGit2, `Pkg.status()`,
+PCRE2 JIT, `juliac --help`, `juliac --trim=safe` y los tags `ccall`, `llvmcall`,
+`regex` y `sysinfo`. Los checks `gemm_threads`, `threads_spawn` y `SharedArrays`
+pasaron; se omite el tag upstream completo `threads` porque excedió 2 GB RSS en
+runner ARM64. El límite de CI es 2.5 GB para la precompilación fría de Pkg; el
+valor predeterminado de `device-smoke.sh` en Termux permanece en 1.5 GB. El workflow
+ejecuta `--runtests`, no activa `--network`; el first-run de FFTW/oneTBB sigue
+respaldado por la prueba física confirmada por el usuario.
+
+La primera corrida limpia fallaba por la redirección de `pkg.julialang.org` hacia
+`us-east.pkg.julialang.org` y luego `storage.julialang.net`; el smoke Bionic ahora
+resuelve esos destinos con un shim local de hosts. También se corrigió un falso
+negativo de `juliac_trim`: el ejecutable retornaba 0 y producía `trim ok`, pero el
+assert mezclaba los avisos del linker en stderr con stdout. CI y Android físico
+siguen siendo gates distintos.
 
 ## 2026-11-30 — Preparar el bootstrap de paquetes de fábrica
 

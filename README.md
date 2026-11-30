@@ -50,8 +50,10 @@ oneTBB para Bionic y pasó una prueba nativa que carga sus tres bibliotecas y ej
 `parallel_for` (run `46509227678`). El run `46510315034` integró el artefacto y
 publicó r3. El usuario confirmó después desde un depot vacío que `FFTW` y los tres
 productos de `oneTBB_jll` precompilan/cargan y que el round-trip FFT funciona:
-**`FFTW + oneTBB first-run: PASS`**. El smoke completo y los otros 37 overrides
-siguen pendientes.
+**`FFTW + oneTBB first-run: PASS`**. El smoke r3 pasó en CI sobre un rootfs Bionic
+ARM64, con **22 pass / 0 fail** ([run `46537364440`](https://github.com/Leonisaurov/julia-termux/actions/runs/46537364440));
+el tag de estrés `threads` (>2 GB RSS) se omite por defecto. La batería completa en
+Android físico y los otros 37 overrides siguen pendientes.
 
 | Pieza | Estado |
 |---|---|
@@ -63,6 +65,7 @@ siguen pendientes.
 | Rebuild con el fallback | CI verde (`46426037535`); defaults integrados publicados en `46476708196` con cache hit |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
 | FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
+| Smoke r3 en rootfs Bionic/ARM64 | CI `46537364440`: 22 pass / 0 fail; tag stress `threads` omitido por RSS |
 | Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
@@ -171,7 +174,10 @@ julia --startup-file=no -e 'using Pkg, Test; Pkg.activate(mktempdir()); Pkg.add(
 El comando solo añade el depot vacío y el depot de sistema del paquete; no usa
 `~/.julia`. También puedes ejecutar la batería acotada del repositorio con
 `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
-de RSS por defecto. El resto de la batería física y los otros JLLs siguen pendientes.
+de RSS por defecto. CI ejecuta ese smoke sobre un rootfs Bionic; allí el límite de
+la precompilación fría se eleva a 2.5 GB. La corrida CI activa `--runtests`, no
+`--network`; el first-run FFTW/oneTBB está confirmado en el teléfono. El smoke
+completo en Android físico y los otros JLLs siguen pendientes.
 
 ## Cómo instalar la release estable actual
 
@@ -199,7 +205,9 @@ bash scripts/device-smoke.sh <bundle> --network --runtests        # + descargas 
 bash scripts/device-diag.sh                                       # diagnóstico de lo ya instalado
 ```
 
-Ambos se corren **en Termux, nunca en CI**: CI construye, el dispositivo prueba.
+Estos comandos se ejecutan en Termux. El workflow `probe-native-termux.yml` también
+corre `device-smoke.sh` sobre un rootfs Bionic ARM64 materializado en CI; ese
+resultado no equivale a una prueba en el kernel de Android.
 `scripts/device-smoke.sh` instala el paquete, comprueba checksums y ejecuta
 `--version`, `hello`, `dlpath` de los sonames versionados, BLAS/LinearAlgebra,
 SparseArrays/SuiteSparse, LibGit2, `Pkg.status()`, PCRE2 JIT, threads,
