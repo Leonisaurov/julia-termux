@@ -50,6 +50,7 @@ CC=clang CXX=clang++ cmake -S "$WORK" -B "$WORK/build" \
 	-G "Unix Makefiles" \
 	-DCMAKE_INSTALL_PREFIX="$OUT" \
 	-DCMAKE_BUILD_TYPE=Release \
+	-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--undefined-version \
 	-DCMAKE_INSTALL_RPATH= \
 	-DTBB_STRICT=OFF \
 	-DTBB_TEST=OFF \
