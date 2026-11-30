@@ -136,10 +136,12 @@ Termux pasó 21/21. La candidata bionic inicial `julia-bionic-preview-20261130` 
 configuración manual. La candidata de fábrica `julia-bionic-factory-preview-20261130-r2`
 (run `46476708196`) incluye TermuxRegistry, el patch de Pkg que detecta General por UUID,
 el artefacto bionic y su override. El pipeline reutilizó la caché, publicó `.deb` y
-pacman, y verificó que sus payloads coincidan. La primera prueba física con esos
-defaults integrados sigue pendiente; el PASS anterior de `Pkg.add("FFTW")` usó
-configuración manual. La candidata r1 quedó marcada como sustituida. Mantén
-`julia-latest` sin cambios hasta la validación completa.
+pacman, y verificó que sus payloads coincidan. En Termux físico, `r2` ya pasó el
+primer `Pkg.add("FFTW")` desde un depot vacío y una FFT real sin configuración manual.
+El mismo log marcó `oneTBB_jll` con fallo de precompilación, aunque FFTW funcionó;
+su causa no está diagnosticada. El smoke completo y los otros 37 overrides siguen
+pendientes. La candidata r1 quedó marcada como sustituida. Mantén `julia-latest`
+sin cambios hasta la validación completa.
 
 ## Dónde mirar
 

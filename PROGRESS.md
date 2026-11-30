@@ -32,9 +32,11 @@ bionic publicado. Esa versión requirió configuración manual de FFTW. La relea
 actual `julia-bionic-factory-preview-20261130-r2` ya lleva esos defaults integrados;
 la generación usó cache hit, verificó el contenido de `.deb` y pacman, y publicó
 los assets en el run `46476708196`. La primera candidata de fábrica se sustituyó
-por `r2` para corregir la detección de General. Falta verificar el primer
-`Pkg.add("FFTW")` con esa release en un teléfono. También falta ejecutar la batería completa y
-validar los otros 37 overrides y consumidores allí.
+por `r2` para corregir la detección de General. El usuario confirmó que el primer
+`Pkg.add("FFTW")` con un depot vacío termina en `FFTW first-run: PASS` y que
+`ifft(fft(x)) ≈ x`. La salida también marcó `oneTBB_jll` con fallo de
+precompilación; no bloqueó FFTW y su causa queda por diagnosticar. Falta ejecutar
+la batería completa y validar los otros 37 overrides y consumidores.
 
 | Pieza | Estado |
 |---|---|
@@ -45,8 +47,8 @@ validar los otros 37 overrides y consumidores allí.
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
 | Publicación | Primera candidata `46439790432`; `r2` con defaults corregidos publicada con cache hit en `46476708196` |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
-| Termux físico | FFTW pasó en la release anterior con setup manual; primera instalación de fábrica, smoke completo y 37 overrides pendientes |
-| Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; prueba física de primera instalación pendiente |
+| Termux físico | r2: primer `Pkg.add("FFTW")` y FFT pasan; smoke completo y 37 overrides pendientes |
+| Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
 
 ## 2026-11-30 — Preparar el bootstrap de paquetes de fábrica
 
@@ -78,7 +80,8 @@ paquete pacman y comprobó que ambos formatos tienen el mismo payload. La
 pre-release `julia-bionic-factory-preview-20261130` se publicó y luego se marcó como
 sustituida por el error en la comparación de UUIDs de General. `julia-latest` no se
 movió. La instalación limpia y el primer `Pkg.add("FFTW")` en Termux físico siguen
-pendientes; el PASS anterior usó configuración manual.
+pendientes en ese momento; el PASS anterior usó configuración manual. La confirmación
+con `r2` aparece en el registro posterior.
 
 ## 2026-11-30 — Publicar r2 con detección de General corregida
 
@@ -88,8 +91,8 @@ vacío y el depot del paquete, sin heredar `~/.julia`. El workflow
 `46476708196` pasó la puerta estática, recuperó caché sin reconstruir Julia,
 compiló `juliac --trim=safe`, verificó la comparación exacta de UUIDs en el bundle,
 comprobó que `.deb` y pacman tienen el mismo payload y publicó
-`julia-bionic-factory-preview-20261130-r2`. Falta probar su primera instalación en
-Termux físico.
+`julia-bionic-factory-preview-20261130-r2`. La primera prueba física se registra
+debajo.
 
 ---
 
@@ -1247,7 +1250,7 @@ También pasan `bash -n` para los scripts de shell y `scripts/lint-workflows.sh`
 `FFTW: PASS`. Para FFTW usó `TermuxRegistry`, `JLLWrappers` 1.8.2, el artefacto bionic del
 release `fftw-bionic` y su override UUID/nombre. Esa release anterior no incluía la configuración
 en el `.deb`; los runs `46472499351` y `46476708196` publicaron después las candidatas de fábrica.
-Falta ejecutar la instalación limpia con `r2`. La batería completa de
+La primera instalación limpia con `r2` pasó, según la prueba registrada a continuación. La batería completa de
 `scripts/device-smoke.sh`, los 37 overrides y los consumidores siguen pendientes. QEMU tampoco
 valida el kernel Android ni el linkerconfig. El paquete estable `julia-latest` sigue intacto.
 
@@ -1270,3 +1273,13 @@ no se ha corrido en Termux; la evidencia física anterior procede de pruebas man
   `@test ifft(fft(x)) ≈ x` terminó con **`FFTW: PASS`**. La prueba usó un vector complejo de
   cuatro elementos, un hilo y una tarea de precompilación.
 - Sigue pendiente ejecutar el smoke completo del repo en ese teléfono y validar los 37 JLLs.
+
+## 2026-11-30 — Primera instalación FFTW de fábrica confirmada
+
+El usuario instaló la candidata `julia-bionic-factory-preview-20261130-r2` y
+ejecutó `Pkg.add("FFTW")` con `JULIA_DEPOT_PATH` compuesto solo por un depot nuevo
+y `$PREFIX/share/julia`. El primer add encontró General automáticamente, precompiló
+las dependencias y produjo `FFTW first-run: PASS` para `ifft(fft(x)) ≈ x`, con un
+hilo Julia/OpenBLAS bajo `tcr`. En la misma salida `oneTBB_jll` apareció con `✗`;
+eso no impidió que `using FFTW` ni la FFT funcionaran. El log detallado de ese
+subpaquete no se compartió, así que su causa queda pendiente de diagnóstico.

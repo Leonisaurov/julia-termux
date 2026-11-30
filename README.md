@@ -44,20 +44,21 @@ no está en los depots instalados. El workflow `46476708196` reutilizó la cach�
 Julia y pasó la inspección del `.deb`, la paridad con el paquete pacman y la
 publicación. La candidata de fábrica anterior fue sustituida por `r2`. La release
 `julia-bionic-preview-20261130` todavía requiere configurar FFTW manualmente.
-La prueba previa en Termux físico pasó `Pkg.add("FFTW")` y `fft/ifft` después de
-aplicar los ajustes a mano; falta confirmar el primer uso con esta release de
-fábrica. El smoke está en `scripts/device-smoke.sh --network`.
+En Termux físico, `r2` ya pasó el primer `Pkg.add("FFTW")` desde un depot vacío y
+el round-trip `fft/ifft`, sin bootstrap manual. En esa salida `oneTBB_jll` apareció
+con fallo de precompilación, pero no impidió cargar FFTW ni ejecutar la FFT; su
+causa queda por diagnosticar. El smoke completo está en `scripts/device-smoke.sh --network`.
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; paquete anterior, smoke histórico 21/21 |
 | Candidata bionic publicada | `julia-bionic-factory-preview-20261130-r2`; defaults integrados |
-| Integración de fábrica | `.deb` y pacman verificados; instalación limpia en teléfono pendiente |
+| Integración de fábrica | `.deb` y pacman verificados; primer `Pkg.add("FFTW")` limpio pasó en teléfono |
 | Fallback de `Artifacts` para bionic | CI 5/5, incluida la plataforma host bionic |
 | Rebuild con el fallback | CI verde (`46426037535`); defaults integrados publicados en `46476708196` con cache hit |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
 | FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
-| Termux físico | Release anterior: FFTW pasa tras bootstrap manual; primera instalación de fábrica pendiente |
+| Termux físico | r2: `FFTW first-run: PASS`; smoke completo y 37 overrides pendientes |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
 `PROGRESS.md` y `PLAN-plataforma-bionic.md`.
@@ -163,8 +164,7 @@ julia --startup-file=no -e 'using Pkg, Test; Pkg.activate(mktempdir()); Pkg.add(
 ```
 
 El comando solo añade el depot vacío y el depot de sistema del paquete; no usa
-`~/.julia`. También
-puedes ejecutar la batería acotada del repositorio con
+`~/.julia`. También puedes ejecutar la batería acotada del repositorio con
 `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
 de RSS por defecto. El resto de la batería física y los otros JLLs siguen pendientes.
 

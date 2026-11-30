@@ -10,8 +10,9 @@ fallback de `Artifacts` acepta la entrada GNU solo si el hash tiene override exp
 y las sondas CI pasaron, y la pre-release `julia-bionic-preview-20261130` pasó el smoke QEMU,
 incluido FFTW_jll. El paquete de fábrica `julia-bionic-factory-preview-20261130-r2` integra
 registry, patch de Pkg, artefacto FFTW y override; CI publicó ambos formatos con payload idéntico
-en el run `46476708196` y cache hit. Falta confirmar la instalación limpia y el primer
-`Pkg.add("FFTW")` en Termux físico. `julia-latest` estable no se ha movido.
+en el run `46476708196` y cache hit. El primer `Pkg.add("FFTW")` desde un depot vacío y una FFT
+real ya pasaron en Termux físico con `r2`; falta ejecutar el smoke completo y validar los otros
+37 overrides. `julia-latest` estable no se ha movido.
 
 **Tech Stack:** Julia 1.12.6, Termux/bionic aarch64, el build de `julia-termux` (CI en runner arm64),
 `Artifacts`/`Base.BinaryPlatforms` como stdlibs dentro del sysimage, el registro propio
@@ -38,7 +39,7 @@ en el run `46476708196` y cache hit. Falta confirmar la instalación limpia y el
   por una comparación incompleta de UUIDs.
 - El run `46476708196` corrigió la detección de General, reutilizó la caché, inyectó los defaults,
   pasó la comprobación de paridad `.deb`/pacman y publicó `julia-bionic-factory-preview-20261130-r2`.
-  Falta ejecutar la prueba de primera instalación en el teléfono.
+  El usuario confirmó después el primer `Pkg.add("FFTW")` y una FFT real desde depot limpio en el teléfono.
 - Pendiente: correr `scripts/device-smoke.sh` completo en el teléfono y validar los 37
   overrides/consumidores.
 - `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de
