@@ -134,11 +134,16 @@ find "$PKGFILES" -name '*.deb' > "$WORK/dpkg.list"
 echo "packages found: pacman=$(wc -l < "$WORK/pacman.list") dpkg=$(wc -l < "$WORK/dpkg.list")"
 
 install_pkgs() {
+	local -a packages=()
 	if [ -s "$WORK/pacman.list" ] && command -v pacman >/dev/null 2>&1; then
-		pacman -U --noconfirm --overwrite '*' $(cat "$WORK/pacman.list")
+		mapfile -t packages < "$WORK/pacman.list"
+		[ "${#packages[@]}" -gt 0 ] || return 1
+		pacman -U --noconfirm --overwrite '*' "${packages[@]}"
 	elif [ -s "$WORK/dpkg.list" ] && command -v dpkg >/dev/null 2>&1; then
 		# llvm-julia must land before julia if the recipe splits them
-		sort -r $(cat "$WORK/dpkg.list") | xargs -r dpkg -i
+		mapfile -t packages < <(sort -r "$WORK/dpkg.list")
+		[ "${#packages[@]}" -gt 0 ] || return 1
+		dpkg -i "${packages[@]}"
 	else
 		return 1
 	fi
