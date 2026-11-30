@@ -145,6 +145,7 @@ jobs:
           # The CI prefix is assembled from .debs only, so reproduce the two
           # paths libjulia's Bionic DT_NEEDED entries can request.
           for d in "$ROOT/lib/julia" "$ROOT/lib"; do
+            mkdir -p "$d"
             if [ ! -e "$d/libm.so" ]; then
               ln -sfn /system/lib64/libm.so "$d/libm.so"
             fi
