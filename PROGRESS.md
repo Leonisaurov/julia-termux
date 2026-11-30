@@ -35,8 +35,12 @@ los assets en el run `46476708196`. La primera candidata de fábrica se sustituy
 por `r2` para corregir la detección de General. El usuario confirmó que el primer
 `Pkg.add("FFTW")` con un depot vacío termina en `FFTW first-run: PASS` y que
 `ifft(fft(x)) ≈ x`. La salida también marcó `oneTBB_jll` con fallo de
-precompilación; no bloqueó FFTW y su causa queda por diagnosticar. Falta ejecutar
-la batería completa y validar los otros 37 overrides y consumidores.
+precompilación; no bloqueó FFTW. La causa es que oneTBB_jll 2023.1.0+0 no define
+un artefacto Android y su wrapper intenta cargar tres productos que no
+están disponibles para Bionic. El artefacto Bionic propio pasó la aceptación nativa
+(run `46509227678`); la integración en el paquete y candidata r3 pasó CI y se publicó
+en el run `46510315034`. Falta confirmar en el teléfono y ejecutar la batería completa,
+además de validar los otros 37 overrides y consumidores.
 
 | Pieza | Estado |
 |---|---|
@@ -45,8 +49,9 @@ la batería completa y validar los otros 37 overrides y consumidores.
 | Candidata con defaults | `julia-bionic-factory-preview-20261130-r2` (run `46476708196`) |
 | Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de HostPlatform |
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
-| Publicación | Primera candidata `46439790432`; `r2` con defaults corregidos publicada con cache hit en `46476708196` |
+| Publicación | `r2` con defaults corregidos publicada con cache hit en `46476708196`; `r3` con oneTBB publicada en `46510315034` |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
+| oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa y paquete r3 integrado; confirmación física pendiente |
 | Termux físico | r2: primer `Pkg.add("FFTW")` y FFT pasan; smoke completo y 37 overrides pendientes |
 | Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
 
@@ -1282,4 +1287,24 @@ y `$PREFIX/share/julia`. El primer add encontró General automáticamente, preco
 las dependencias y produjo `FFTW first-run: PASS` para `ifft(fft(x)) ≈ x`, con un
 hilo Julia/OpenBLAS bajo `tcr`. En la misma salida `oneTBB_jll` apareció con `✗`;
 eso no impidió que `using FFTW` ni la FFT funcionaran. El log detallado de ese
-subpaquete no se compartió, así que su causa queda pendiente de diagnóstico.
+subpaquete no se compartió. La causa se aisló al revisar los metadatos: el
+`Artifacts.toml` upstream no contiene una entrada Android y el wrapper
+`aarch64-linux-gnu-cxx11.jl` intenta cargar `libtbb.so.12`, `libtbbmalloc.so.2` y
+`libtbbmalloc_proxy.so.2` durante la inicialización.
+
+## 2026-11-30 — Artefacto oneTBB para Bionic
+
+- El primer build (`46508187815`) compiló el 93 % y falló al enlazar `libtbbmalloc`:
+  LLD rechazó símbolos del mapa Linux que no se generan en ARM/Android. Se añadió
+  `--undefined-version`, conservando el mapa de exportaciones para los símbolos
+  presentes.
+- El segundo build (`46509227678`) pasó: las tres bibliotecas JLL cargaron en el
+  prefijo Bionic y un programa nativo completó `parallel_for` (**`oneTBB Bionic: PASS`**).
+- Release del artefacto:
+  [`onetbb-bionic`](https://github.com/Leonisaurov/julia-termux/releases/tag/onetbb-bionic),
+  `onetbb-bionic-2023.1.0-aarch64.tar.gz`, SHA-256
+  `2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0`.
+- El inyector de defaults fija ese checksum, agrega el override para el UUID de
+  oneTBB_jll y comprueba los tres productos. `device-smoke.sh --network` instala
+  explícitamente `FFTW` y `oneTBB_jll` en el depot vacío. El run `46510315034`
+  publicó r3 con verificación de CI verde; todavía falta confirmar este arreglo en el teléfono.

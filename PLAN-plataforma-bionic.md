@@ -4,15 +4,19 @@
 escriba a mano un `Overrides.toml`, con el artefacto equivocado imposible de colar: `Pkg.add("FFTW")`
 y los 37 overrides en verde, y recién ahí publicar el paquete que ya está construido.
 
-**Estado actual (2026-11-30):** las tres piezas están en la candidata bionic. El patch de
+**Estado actual (2026-11-30):** la candidata de fábrica r3 ya integra los defaults de bionic,
+FFTW y oneTBB. El patch de
 `Base.BinaryPlatforms` reporta bionic; `JLLWrappers` 1.8.2 elige el wrapper `-gnu`; el nuevo
 fallback de `Artifacts` acepta la entrada GNU solo si el hash tiene override explícito. El rebuild
 y las sondas CI pasaron, y la pre-release `julia-bionic-preview-20261130` pasó el smoke QEMU,
 incluido FFTW_jll. El paquete de fábrica `julia-bionic-factory-preview-20261130-r2` integra
 registry, patch de Pkg, artefacto FFTW y override; CI publicó ambos formatos con payload idéntico
 en el run `46476708196` y cache hit. El primer `Pkg.add("FFTW")` desde un depot vacío y una FFT
-real ya pasaron en Termux físico con `r2`; falta ejecutar el smoke completo y validar los otros
-37 overrides. `julia-latest` estable no se ha movido.
+real ya pasaron en Termux físico con `r2`. La misma prueba detectó que `oneTBB_jll` no tiene
+artefacto Android upstream. El artefacto Bionic propio pasó la carga de sus tres productos y
+`parallel_for` en el run `46509227678`; el run `46510315034` publicó el paquete de fábrica `r3`
+tras verificar el bundle. Falta confirmación física, ejecutar el smoke completo y validar los
+otros 37 overrides. `julia-latest` estable no se ha movido.
 
 **Tech Stack:** Julia 1.12.6, Termux/bionic aarch64, el build de `julia-termux` (CI en runner arm64),
 `Artifacts`/`Base.BinaryPlatforms` como stdlibs dentro del sysimage, el registro propio
@@ -40,6 +44,10 @@ real ya pasaron en Termux físico con `r2`; falta ejecutar el smoke completo y v
 - El run `46476708196` corrigió la detección de General, reutilizó la caché, inyectó los defaults,
   pasó la comprobación de paridad `.deb`/pacman y publicó `julia-bionic-factory-preview-20261130-r2`.
   El usuario confirmó después el primer `Pkg.add("FFTW")` y una FFT real desde depot limpio en el teléfono.
+- `oneTBB_jll` fallaba porque General no ofrece un artefacto Android. El run `46509227678` compiló
+  oneTBB 2023.1.0 para Bionic y pasó la carga de `libtbb.so.12`, `libtbbmalloc.so.2`,
+  `libtbbmalloc_proxy.so.2` y `parallel_for`. La candidata `r3` añade su override; el run
+  `46510315034` publicó el paquete tras comprobar el bundle. Falta la prueba física de instalación limpia.
 - Pendiente: correr `scripts/device-smoke.sh` completo en el teléfono y validar los 37
   overrides/consumidores.
 - `scripts/device-smoke.sh` ahora envuelve los procesos Julia/juliac con el `tcr` de

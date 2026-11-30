@@ -139,9 +139,12 @@ el artefacto bionic y su override. El pipeline reutilizó la caché, publicó `.
 pacman, y verificó que sus payloads coincidan. En Termux físico, `r2` ya pasó el
 primer `Pkg.add("FFTW")` desde un depot vacío y una FFT real sin configuración manual.
 El mismo log marcó `oneTBB_jll` con fallo de precompilación, aunque FFTW funcionó;
-su causa no está diagnosticada. El smoke completo y los otros 37 overrides siguen
-pendientes. La candidata r1 quedó marcada como sustituida. Mantén `julia-latest`
-sin cambios hasta la validación completa.
+la causa fue que upstream no ofrece un artefacto Android para oneTBB. El artefacto
+Bionic ya está construido: el run `46509227678` cargó las tres bibliotecas y ejecutó
+`parallel_for`. El run `46510315034` integró el artefacto, verificó el bundle y
+publicó r3. Falta confirmación física en Termux. El smoke completo y los otros 37
+overrides siguen pendientes. La candidata r1 quedó marcada como sustituida.
+Mantén `julia-latest` sin cambios hasta la validación completa.
 
 ## Dónde mirar
 
