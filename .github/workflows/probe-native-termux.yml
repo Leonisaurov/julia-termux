@@ -46,7 +46,17 @@ jobs:
             https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-aarch64/Packages.gz \
             -o Packages.gz
           gzip -dc Packages.gz > Packages
-          python3 .github/scripts/termux-closure-resolver.py Packages > urls.txt 2> resolver.log
+          # This probe compiles and runs a native C program, so its closure must
+          # include the toolchain it checks.  The resolver's defaults are only
+          # the Termux bootstrap and core build-script tools.
+          python3 .github/scripts/termux-closure-resolver.py Packages \
+            clang lld llvm libllvm libcompiler-rt ndk-sysroot binutils llvm-tools \
+            libc++ libandroid-support termux-exec dpkg apt termux-keyring gpgv \
+            termux-elf-cleaner termux-tools make cmake ninja pkg-config \
+            perl python git patch sed grep findutils diffutils tar gzip bzip2 xz-utils \
+            lzip unzip which file jq ca-certificates openssl zlib zstd liblzma libexpat \
+            libiconv ncurses pcre2 autoconf automake libtool m4 bison flex gettext \
+            bsdtar uuid-utils > urls.txt 2> resolver.log
           cat resolver.log
           wc -l < urls.txt
           head -3 urls.txt
