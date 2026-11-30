@@ -152,6 +152,19 @@ jobs:
           done
           ls -l "$ROOT/lib/julia/libm.so" "$ROOT/lib/libm.so"
 
+      - name: Seed General for the offline Bionic smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT=/data/data/com.termux/files/usr
+          mkdir -p "$ROOT/share/julia/registries"
+          if [ ! -d "$ROOT/share/julia/registries/General" ]; then
+            GIT_TERMINAL_PROMPT=0 /usr/bin/git clone --depth 1 --quiet \
+              https://github.com/JuliaRegistries/General.git \
+              "$ROOT/share/julia/registries/General"
+          fi
+          ls -ld "$ROOT/share/julia/registries/General"
+
       - name: Download and verify the r3 bundle
         shell: bash
         run: |
@@ -176,6 +189,8 @@ jobs:
           TCR_RSS_LIMIT_MB: 1536
           TCR_MIN_RAM_MB: 512
           TCR_NICE: 19
+          JULIA_PKG_OFFLINE: true
+          SMOKE_KEEP: 1
         run: |
           set -euo pipefail
           set -o allexport
@@ -185,3 +200,14 @@ jobs:
           "$PREFIX/bin/bash" scripts/device-smoke.sh \
             "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
             --runtests
+
+      - name: Upload cold-start Julia logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: julia-smoke-logs-${{ github.run_id }}
+          path: |
+            /data/data/com.termux/files/usr/tmp/julia-smoke.*/out.*.log
+            /data/data/com.termux/files/usr/tmp/julia-smoke.*/runtest.*.log
+          if-no-files-found: ignore
+          retention-days: 1
