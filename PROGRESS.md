@@ -23,27 +23,29 @@ de publicación (`46439790432`) reutilizó la caché sin recompilar y publicó l
 pre-release `julia-bionic-preview-20261130`. El paquete estable `julia-latest`
 sigue intacto.
 
-El `.deb` exacto de la pre-release pasó en Docker/QEMU ARM64 con rootfs Termux:
+El `.deb` exacto de la primera pre-release pasó en Docker/QEMU ARM64 con rootfs Termux:
 arranque, host bionic, BLAS, SparseArrays/SuiteSparse, LibGit2, `FFTW_jll` con
 override y wrapper `-gnu`, carga de `libfftw3.so` y ejecución de un FFT por la API
 C. En el teléfono real ya pasan el smoke base y `Pkg.add("FFTW")` con una FFT
 real, después de sincronizar las librerías de Termux y configurar el artefacto
-bionic publicado. Esa release sigue requiriendo configuración manual de FFTW.
-La integración automática está preparada en el workflow de distribución, pero
-todavía no se ha generado una nueva release ni se ha probado en un teléfono.
-También falta ejecutar la batería completa y validar los otros 37 overrides y
-consumidores allí.
+bionic publicado. Esa versión requirió configuración manual de FFTW. La release
+actual `julia-bionic-factory-preview-20261130` ya lleva esos defaults integrados;
+la generación usó cache hit, verificó el contenido de `.deb` y pacman, y publicó
+los assets en el run `46472499351`. Falta verificar el primer `Pkg.add("FFTW")`
+con esa release en un teléfono. También falta ejecutar la batería completa y
+validar los otros 37 overrides y consumidores allí.
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
-| Candidata bionic | Pre-release `julia-bionic-preview-20261130` |
+| Candidata bionic anterior | Pre-release `julia-bionic-preview-20261130` (bootstrap manual) |
+| Candidata con defaults | `julia-bionic-factory-preview-20261130` (run `46472499351`) |
 | Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de HostPlatform |
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
-| Publicación | `46439790432`, cache hit, bundle consistente y release creada |
+| Publicación | Primera candidata `46439790432`; defaults de fábrica publicados con cache hit en `46472499351` |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
-| Termux físico | Julia base y FFTW pasan; smoke completo y 37 overrides pendientes |
-| Paquete con defaults de FFTW | Pipeline implementado; nueva release y prueba física pendientes |
+| Termux físico | FFTW pasó en la release anterior con setup manual; primera instalación de fábrica, smoke completo y 37 overrides pendientes |
+| Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; prueba física de primera instalación pendiente |
 
 ## 2026-11-30 — Preparar el bootstrap de paquetes de fábrica
 
@@ -63,8 +65,18 @@ Verificado hasta ahora: `scripts/inject-termux-defaults.sh` pudo modificar e
 inspeccionar un `.deb` fixture, validar el SHA256 del FFTW publicado, aplicar el
 patch de Pkg y repetirse sin duplicar el registry. `scripts/device-smoke.sh
 --network` ahora reserva un depot limpio y comprueba el primer `Pkg.add("FFTW")`.
-La prueba Julia en el dispositivo y la nueva release siguen pendientes; el tag
-`julia-bionic-preview-20261130` no fue modificado.
+En este punto la prueba Julia en el dispositivo y la nueva release seguían pendientes;
+el tag `julia-bionic-preview-20261130` no fue modificado.
+
+## 2026-11-30 — Publicar defaults de Termux de fábrica
+
+El workflow `46472499351` tuvo cache hit y no recompiló Julia. El job de bundle
+inyectó TermuxRegistry, `JLLWrappers` 1.8.2, el patch de Pkg para instalar General,
+el artefacto FFTW verificado por SHA256 y su override en el `.deb`; generó el
+paquete pacman y comprobó que ambos formatos tienen el mismo payload. La
+pre-release `julia-bionic-factory-preview-20261130` está publicada y `julia-latest`
+no se movió. Falta la instalación limpia y el primer `Pkg.add("FFTW")` en Termux
+físico con este nuevo paquete; el PASS anterior usó configuración manual.
 
 ---
 
@@ -1220,8 +1232,9 @@ También pasan `bash -n` para los scripts de shell y `scripts/lint-workflows.sh`
 **Validación física parcial:** el 2026-11-30 el usuario confirmó en Termux real el smoke base
 (plataforma bionic, BLAS, SparseArrays y LibGit2) y `Pkg.add("FFTW")` seguido de `fft/ifft`:
 `FFTW: PASS`. Para FFTW usó `TermuxRegistry`, `JLLWrappers` 1.8.2, el artefacto bionic del
-release `fftw-bionic` y su override UUID/nombre. La configuración de ese artefacto es aparte
-del `.deb`; una instalación limpia todavía requiere aplicarla. La batería completa de
+release `fftw-bionic` y su override UUID/nombre. Esa release anterior no incluía la configuración
+en el `.deb`; el run `46472499351` publicó después la release de fábrica que sí la incluye.
+Falta ejecutar la instalación limpia con ese paquete. La batería completa de
 `scripts/device-smoke.sh`, los 37 overrides y los consumidores siguen pendientes. QEMU tampoco
 valida el kernel Android ni el linkerconfig. El paquete estable `julia-latest` sigue intacto.
 
