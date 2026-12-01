@@ -18,9 +18,10 @@ Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
 **27/27** en un rootfs Bionic ARM64 (`46600908537`). La candidata r7 está
 publicada como `julia-bionic-factory-preview-20261201-r7`; su workflow pasó el
 smoke de `Pkg.add` en depot limpio con FFTW/oneTBB y cachés estrictas
-(`46739469834`). Estos rootfs no representan el kernel de un teléfono Android,
-así que falta instalar r7 y ejecutar la batería en un dispositivo físico.
-También siguen pendientes los otros 37 overrides. `julia-latest` sigue intacta.
+(`46739469834`). El usuario también confirmó en Termux físico el first-run
+`Pkg.add` cache-only: FFTW round-trip, productos oneTBB y marcador del sidecar
+pasaron. Queda ejecutar la batería completa y validar los otros 37 overrides.
+`julia-latest` sigue intacta.
 
 El piloto r7 quedó en el commit `e918d7c`. Su publicación reutilizó la caché del
 runtime: el paso de compilar Julia se omitió. El smoke confirmó que Pkg obtiene
@@ -115,7 +116,7 @@ además de validar los otros 37 overrides y consumidores.
 | Instalación rootless | Permisos del depot corregidos; `apt install` pasó en el smoke público |
 | Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de `HostPlatform` |
 | Runtime bionic y FFTW_jll | QEMU ARM64/bionic: carga y FFT pasan |
-| Termux físico | r3: first-run FFTW/oneTBB confirmado; falta instalar y validar r7 |
+| Termux físico | r7 first-run `Pkg.add` cache-only pasó; falta la batería completa y 37 overrides |
 | Otros overrides | 37 pendientes |
 
 ## 2026-12-01 — Implementar piloto de cachés bajo demanda
@@ -139,6 +140,14 @@ runtime tuvo cache hit y el paso `Build the package` se omitió. Se publicó el
 sidecar junto con `.deb`, pacman, bundle y checksums en el prerelease r7;
 `julia-latest` queda sin tocar.
 
+Después de publicar, el usuario ejecutó el smoke documentado en un teléfono
+Termux con depot de usuario vacío. `FFTW + oneTBB cache-only first-run: PASS`:
+`Pkg.add` descargó el sidecar y los dos artefactos, verificó los SHA256 y cargó
+las bibliotecas. Los mensajes `Failure artifact` reflejan el primer intento al
+servidor genérico de artifacts; Pkg usó después las URLs Bionic fijadas, cuyos
+hashes coinciden, y reportó `Downloaded artifact`. La batería completa en Android
+y los otros 37 overrides siguen pendientes.
+
 Gates locales: `scripts/lint-workflows.sh`, `bash -n`, `git diff --check`, parseo
 del catálogo TOML, aplicación en seco del patch contra el commit exacto de Pkg,
 inyector sobre un `.deb` fixture con SHA256 reales y prueba dirigida con Julia
@@ -149,7 +158,8 @@ pasó. Los runs iniciales `46731577832` y `46736388074` sirvieron para corregir 
 path del depot y las colisiones de nombres (`PlatformEngines.download/unpack`,
 `Base.rm`). El run final `46739469834` pasó de punta a punta: cache hit del
 runtime, smoke cache-only de Pkg, FFTW y oneTBB, bundle coherente y publicación.
-La validación física de r7 y los otros 37 overrides siguen pendientes.
+El usuario confirmó después el mismo first-run desde un Termux físico. Falta la
+batería completa en Android y validar los otros 37 overrides.
 
 ## 2026-12-01 — Candidata r6: dpkg rootless y smoke sobre la release pública
 

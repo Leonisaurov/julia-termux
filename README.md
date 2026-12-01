@@ -49,8 +49,9 @@ El run de publicación r7 (`46739469834`) reutilizó la caché del runtime y omi
 el build de Julia. El gate ARM, `Pkg.add` en un depot limpio con imágenes
 estrictas, la FFT y oneTBB, el empaquetado y la publicación pasaron. La
 aceptación de assets r6 pasó **27/27 checks** en rootfs Bionic ARM64
-(`46600908537`); el rootfs de CI no sustituye una prueba en un teléfono. Falta
-instalar r7 en Android físico y validar los otros 37 overrides y consumidores.
+(`46600908537`). El usuario confirmó también el first-run cache-only de r7 en
+Termux físico. Falta la batería completa en Android y validar los otros 37
+overrides y consumidores.
 
 | Pieza | Estado |
 |---|---|
@@ -61,7 +62,7 @@ instalar r7 en Android físico y validar los otros 37 overrides y consumidores.
 | Publicación r6 | Run `46598560261`, con cache hit y sin recompilar el runtime |
 | Publicación r7 | Run `46739469834`: hit de caché, smoke y bundle pasaron |
 | Smoke sobre assets públicos | Run `46600908537`: 27 pass / 0 fail; se omite `threads` por RSS |
-| Termux físico | First-run FFTW/oneTBB confirmado históricamente con r3; falta validar r7 |
+| Termux físico | r7 first-run cache-only pasó; falta la batería completa y 37 overrides |
 | Otros overrides | 37 consumidores pendientes de validación |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
@@ -224,9 +225,10 @@ precisiones y dimensiones, una operación BLAS y la API de asignación escalable
 de oneTBB. Se ejecuta con cachés estrictas y verifica que no se escriban imágenes
 compiladas nuevas en el depot temporal.
 
-La CI ya pasó este first-run de r7 en un rootfs Bionic ARM64; falta repetirlo en
-un teléfono Android. También puedes ejecutar la batería acotada del repositorio
-con `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y
+CI y el usuario pasaron este first-run de r7; el log físico termina
+`FFTW + oneTBB cache-only first-run: PASS`. También puedes ejecutar la batería
+completa del repositorio con `bash scripts/device-smoke.sh <bundle> --network`;
+limita Julia a un job y
 1.5 GB de RSS por defecto. CI ejecuta `--network --runtests` sobre un rootfs Bionic; allí
 el límite de la precompilación fría se eleva a 2.5 GB. El first-run FFTW/oneTBB
 fue confirmado en el teléfono con r3. El smoke completo de r7 en Android físico
