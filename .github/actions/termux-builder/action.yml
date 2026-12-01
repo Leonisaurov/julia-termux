@@ -207,7 +207,7 @@ runs:
         # and with them the host's resolver.
         HOSTBIN="$HOME/.termux-builder-hostbin"
         mkdir -p "$HOSTBIN"
-        for t in curl df stat; do
+        for t in curl df; do
           cp "$(command -v "$t")" "$HOSTBIN/$t"
         done
         "$HOSTBIN/curl" --version | head -1

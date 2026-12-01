@@ -264,7 +264,6 @@ jobs:
           . "$HOME/.termux-builder-env.sh"
           set +o allexport
           export SMOKE_DF="$TERMUX_BUILDER_HOSTBIN/df"
-          export SMOKE_HOST_STAT="$TERMUX_BUILDER_HOSTBIN/stat"
           "$PREFIX/bin/bash" scripts/device-smoke.sh \
             "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
             --network --runtests

@@ -161,29 +161,7 @@ install_pkgs() {
 	fi
 }
 if ! install_pkgs; then
-	echo "install failed — no pacman/dpkg usable package found" >&2
-	echo "install uid/gid: $(id -u):$(id -g)" >&2
-	for path in \
-		"$PREFIX/share/julia" \
-		"$PREFIX/share/julia/packages" \
-		"$PREFIX/share/julia/packages/AbstractFFTs" \
-		"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5" \
-		"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5/.github"; do
-		[ ! -e "$path" ] || stat -c 'install path: mode=%a owner=%u:%g %n' "$path" >&2
-	done
-	# In CI, libtermux-exec rewrites paths for Bionic programs. Use the host's
-	# stat with its preload removed so the report describes the same filesystem
-	# dpkg just failed to write. On a phone, the Termux stat output above suffices.
-	if [ -n "${SMOKE_HOST_STAT:-}" ]; then
-		for path in \
-			"$PREFIX/share/julia" \
-			"$PREFIX/share/julia/packages" \
-			"$PREFIX/share/julia/packages/AbstractFFTs" \
-			"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5" \
-			"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5/.github"; do
-			env -u LD_PRELOAD "$SMOKE_HOST_STAT" -Lc 'host install path: mode=%a owner=%u:%g %n' "$path" >&2 || true
-		done
-	fi
+	echo "package installation failed" >&2
 	exit 5
 fi
 echo "installed; hash table refreshed for: $(command -v julia || echo none)"
