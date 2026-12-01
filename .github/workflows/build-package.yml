@@ -712,6 +712,27 @@ jobs:
           path: ${{ runner.temp }}/build.log
           if-no-files-found: ignore
 
+      # Factory defaults are injected after the long Julia build cache has been
+      # saved. That patch changes Pkg's stdlib source, invalidating the Pkg cache
+      # produced by the build and forcing the first Pkg user to compile it on the
+      # phone. Rebuild that one cache on the ARM/Bionic runner and carry it in the
+      # distributable .deb; the base build cache remains the unmodified package.
+      - name: Inject factory defaults
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
+          [ -n "$DEB" ] || { echo "no julia .deb to prepare"; exit 1; }
+          bash scripts/inject-termux-defaults.sh "$DEB"
+
+      - name: Precompile the patched Pkg cache into the package
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
+          [ -n "$DEB" ] || { echo "no julia .deb to precompile"; exit 1; }
+          bash scripts/precompile-patched-pkg.sh "$DEB"
+
       - name: Upload the artifact
         # always(), with a warning instead of an error when there is nothing: the
         # artifact of a *failed* run is the thing worth looking at, and twice now
@@ -750,7 +771,6 @@ jobs:
           DEB=$(ls incoming/julia_*_aarch64.deb)
           echo "input: $DEB"
           mkdir -p bundle
-          bash scripts/inject-termux-defaults.sh "$DEB"
           cp "$DEB" bundle/
           bash scripts/make-pacman-pkg.sh "$DEB" bundle
           ( cd bundle && tar -czf julia-termux-aarch64.tar.gz \
@@ -776,6 +796,7 @@ jobs:
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Registry/Registry.jl"
           grep -Fq 'pkg_uuid' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Operations.jl"
+          test -n "$(find "$JULIA_DATA/compiled/v1.12/Pkg" -type f -name '*.ji' -print -quit)"
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3.so"
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
           grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \

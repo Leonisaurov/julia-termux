@@ -61,13 +61,16 @@ if [ "${avail_kb:-0}" -lt 614400 ]; then
 	exit 1
 fi
 
-# Name the package's system depot explicitly. A trailing empty component would
-# append Julia's full default depot list, including ~/.julia, and could hide a
-# missing first-run registry bootstrap behind the user's existing General.
+# Name the package and temporary user depots explicitly. A trailing empty
+# component would append Julia's full default depot list, including ~/.julia,
+# and could hide a missing first-run registry bootstrap behind the user's
+# existing General. Keep the package depot in the search path so Julia can use
+# the stdlib caches shipped by the factory package; new package caches go into
+# the temporary first depot.
 export JULIA_DEPOT_PATH="$WORK/depot:$PREFIX/share/julia"
-export JULIA_COMPILED_CACHE_PATH="$WORK/cache"
+unset JULIA_COMPILED_CACHE_PATH
 export TMPDIR="$WORK"
-mkdir -p "$WORK/depot" "$JULIA_COMPILED_CACHE_PATH"
+mkdir -p "$WORK/depot"
 
 # Keep every Julia process in this smoke low priority and bounded. The defaults
 # leave headroom for Termux and other apps; users can raise them for larger
@@ -294,15 +297,36 @@ m === nothing && error("regex did not match")
 println("regex+jit ok")
 '
 if [ "$NETWORK" = 1 ]; then
-	# Use a separate empty depot and make this the first Pkg operation.  This proves
-	# a fresh install discovers the system TermuxRegistry, installs General itself,
-	# resolves the bionic JLLWrappers fork, and loads the packaged FFTW and oneTBB artifacts.
+	# Use a separate empty package depot. Keep Julia's compiled cache search on the
+	# normal depot path so the patched Pkg cache shipped by the factory package is
+	# reused, while this still proves that a fresh package depot discovers
+	# TermuxRegistry, installs General, resolves the Bionic JLLWrappers fork, and
+	# loads the packaged FFTW and oneTBB artifacts.
 	check_factory_fftw() {
 		local name=factory_fftw_onetbb log="$WORK/out.factory_fftw_onetbb.log" rc
-		mkdir -p "$WORK/factory-depot" "$WORK/factory-cache"
+		mkdir -p "$WORK/factory-depot"
+		check_factory_pkg_cache() {
+			local cache_name=factory_pkg_cache cache_log="$WORK/out.factory_pkg_cache.log" cache_rc
+			run_limited "${TIMEOUT:-900}" env \
+				JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
+				JULIA_PKG_OFFLINE=true \
+				julia --compiled-modules=existing --startup=no -e '
+using Pkg
+println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
+			' >"$cache_log" 2>&1
+			cache_rc=$?
+			if [ "$cache_rc" -eq 0 ]; then
+				printf 'PASS  %s\n' "$cache_name"
+				pass=$((pass + 1))
+			else
+				printf 'FAIL  %s (rc=%s)\n' "$cache_name" "$cache_rc"
+				tail -40 "$cache_log" | sed 's|^|        |'
+				fail=$((fail + 1))
+			fi
+		}
+		check_factory_pkg_cache
 		run_limited "${TIMEOUT:-900}" env \
 			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
-			JULIA_COMPILED_CACHE_PATH="$WORK/factory-cache" \
 			julia --startup=no -e '
 using Pkg, Test
 Pkg.activate(mktempdir())

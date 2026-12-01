@@ -15,10 +15,10 @@ if [ "${avail_kb:-0}" -lt 614400 ]; then
 	exit 1
 fi
 
-export JULIA_DEPOT_PATH="$WORKDIR/depot"
-export JULIA_COMPILED_CACHE_PATH="$WORKDIR/cache"
+export JULIA_DEPOT_PATH="$WORKDIR/depot:$PREFIX/share/julia"
+unset JULIA_COMPILED_CACHE_PATH
 export TMPDIR="$WORKDIR"
-mkdir -p "$JULIA_DEPOT_PATH" "$JULIA_COMPILED_CACHE_PATH"
+mkdir -p "$WORKDIR/depot"
 
 pass=0
 fail=0
