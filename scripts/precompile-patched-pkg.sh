@@ -58,6 +58,15 @@ grep -Fq 'has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in 
 	echo "the factory Pkg registry patch does not guard the Termux registry UUID" >&2
 	exit 4
 }
+grep -Fq 'termux_install_bionic_resources(pkg_root, pkg_uuid, platform)' \
+	"$STAGED_PKG/src/Operations.jl" || {
+	echo "the Termux Bionic package-cache hook is missing from Pkg" >&2
+	exit 4
+}
+[ -s "$STAGED_PKG/src/TermuxBionicArtifacts.jl" ] || {
+	echo "the Termux Bionic package-cache helper is missing from Pkg" >&2
+	exit 4
+}
 
 # The Julia executable uses this absolute prefix at runtime. Copy only the
 # patched stdlib source into the live Termux prefix; the final package is still

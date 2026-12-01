@@ -33,7 +33,7 @@ on:
         description: "Release tag to publish (julia-latest is stable; any other tag is a prerelease)"
         type: string
         required: false
-        default: julia-latest
+        default: julia-bionic-factory-preview-20261201-r7
 
 permissions:
   contents: write
@@ -150,7 +150,6 @@ jobs:
       - uses: ./.github/actions/termux-builder
         with:
           recipe: ${{ env.RECIPE }}
-          packages: libtbb
 
       # `JULIA_PRECOMPILE := 1` (packages/julia/build.sh:134) starts one julia per
       # TERMUX_PKG_MAKE_PROCESSES, so the stage this port has never reached is the
@@ -555,62 +554,6 @@ jobs:
           JULIA_PKG_OFFLINE=true "$PREFIX/bin/julia" --startup-file=no \
             "$GITHUB_WORKSPACE/scripts/probe-artifacts-bionic.jl"
 
-      - name: Probe Termux libtbb through the JLL sonames
-        shell: bash
-        run: |
-          set -euo pipefail
-          set -o allexport
-          . "$TERMUX_BUILDER_ENV"
-          set +o allexport
-          adapter="$RUNNER_TEMP/onetbb-termux-adapter"
-          mkdir -p "$adapter"
-          ln -s "$PREFIX/lib/libtbb.so" "$adapter/libtbb.so"
-          ln -s "$PREFIX/lib/libtbb.so" "$adapter/libtbb.so.12"
-          ln -s "$PREFIX/lib/libtbbmalloc.so" "$adapter/libtbbmalloc.so"
-          ln -s "$PREFIX/lib/libtbbmalloc.so" "$adapter/libtbbmalloc.so.2"
-          ln -s "$PREFIX/lib/libtbbmalloc_proxy.so" "$adapter/libtbbmalloc_proxy.so"
-          ln -s "$PREFIX/lib/libtbbmalloc_proxy.so" "$adapter/libtbbmalloc_proxy.so.2"
-          cat > "$RUNNER_TEMP/probe-termux-libtbb.c" <<'EOF'
-          #include <dlfcn.h>
-          #include <stdio.h>
-          #include <stdlib.h>
-          #include <string.h>
-
-          int main(int argc, char **argv) {
-              if (argc != 2) return 2;
-              const char *names[] = {
-                  "libtbb.so", "libtbbmalloc.so", "libtbbmalloc_proxy.so",
-                  "libtbb.so.12", "libtbbmalloc.so.2", "libtbbmalloc_proxy.so.2"
-              };
-              void *handles[6] = {0};
-              for (int i = 0; i < 6; ++i) {
-                  char path[4096];
-                  snprintf(path, sizeof(path), "%s/%s", argv[1], names[i]);
-                  handles[i] = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-                  if (!handles[i]) {
-                      fprintf(stderr, "dlopen(%s): %s\n", path, dlerror());
-                      return 1;
-                  }
-              }
-              void *(*allocate)(size_t) = dlsym(handles[1], "scalable_malloc");
-              void (*release)(void *) = dlsym(handles[1], "scalable_free");
-              if (!allocate || !release) {
-                  fprintf(stderr, "Termux libtbbmalloc lacks scalable allocation API\n");
-                  return 1;
-              }
-              void *memory = allocate(128);
-              if (!memory) return 1;
-              memset(memory, 0x5a, 128);
-              release(memory);
-              puts("Termux libtbb + JLL soname adapters: PASS");
-              return 0;
-          }
-          EOF
-          "$PREFIX/bin/clang" -O2 "$RUNNER_TEMP/probe-termux-libtbb.c" \
-            -ldl -o "$RUNNER_TEMP/probe-termux-libtbb"
-          LD_LIBRARY_PATH="$PREFIX/lib" \
-            "$RUNNER_TEMP/probe-termux-libtbb" "$adapter"
-
       # The juliac half again, this time doing the thing the port ships it for: a
       # program compiled with the supported --trim=safe, and the binary running.  It
       # runs against the .deb - what ships, cached or freshly built - and not the
@@ -748,7 +691,8 @@ jobs:
           touch "$hosts"
           sudo mkdir -p /system/etc
           sudo touch "$system_hosts"
-          for hostname in github.com pkg.julialang.org us-east.pkg.julialang.org \
+          for hostname in github.com release-assets.githubusercontent.com \
+              objects.githubusercontent.com pkg.julialang.org us-east.pkg.julialang.org \
               storage.julialang.net raw.githubusercontent.com; do
             mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
             [ "${#ips[@]}" -gt 0 ] || {
@@ -777,7 +721,23 @@ jobs:
           set -euo pipefail
           DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
           [ -n "$DEB" ] || { echo "no julia .deb to cache factory packages"; exit 1; }
-          bash scripts/precompile-factory-packages.sh "$DEB"
+          CACHE_TAG="${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261201-r7' }}"
+          bash scripts/precompile-factory-packages.sh "$DEB" \
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz "$CACHE_TAG"
+
+      - name: Verify Pkg downloads the factory cache from a clean depot
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
+          CACHE=output/julia-bionic-factory-cache-v1.12.6.tar.gz
+          [ -n "$DEB" ] && [ -s "$CACHE" ] || {
+            echo "Julia package or cache sidecar is missing" >&2
+            exit 1
+          }
+          export PATH="$PREFIX/bin:$PATH" TMPDIR="$PREFIX/tmp"
+          bash scripts/smoke-bionic-cache.sh "$DEB" "$CACHE"
 
       - name: Upload the artifact
         # always(), with a warning instead of an error when there is nothing: the
@@ -788,7 +748,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: julia-deb
-          path: output/julia_*_aarch64.deb
+          path: |
+            output/julia_*_aarch64.deb
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz.sha256
           if-no-files-found: warn
 
   bundle:
@@ -815,12 +778,16 @@ jobs:
             sudo apt-get install -qq -y libarchive-tools
           }
           DEB=$(ls incoming/julia_*_aarch64.deb)
+          CACHE=$(ls incoming/julia-bionic-factory-cache-v1.12.6.tar.gz)
           echo "input: $DEB"
           mkdir -p bundle
           cp "$DEB" bundle/
+          cp "$CACHE" bundle/
+          cp "$CACHE.sha256" bundle/
           bash scripts/make-pacman-pkg.sh "$DEB" bundle
           ( cd bundle && tar -czf julia-termux-aarch64.tar.gz \
-              "$(basename "$DEB")" julia-*.pkg.tar.xz )
+              "$(basename "$DEB")" julia-*.pkg.tar.xz \
+              "$(basename "$CACHE")" "$(basename "$CACHE").sha256" )
           ( cd bundle && sha256sum * > SHA256SUMS.txt )
           ls -l bundle
           cat bundle/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
@@ -836,44 +803,46 @@ jobs:
           JULIA_DATA="$RUNNER_TEMP/debx/data/data/com.termux/files/usr/share/julia"
           test -s "$JULIA_DATA/registries/TermuxRegistry/Registry.toml"
           grep -Fq '"1.8.2"' "$JULIA_DATA/registries/TermuxRegistry/J/JLLWrappers/Versions.toml"
+          test -s "$JULIA_DATA/registries/TermuxRegistry/BionicArtifacts.toml"
           grep -Fq 'installed_uuids = map(reg -> reg.uuid, installed_registries)' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Registry/Registry.jl"
           grep -Fq 'has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in installed_uuids' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Registry/Registry.jl"
           grep -Fq 'pkg_uuid' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Operations.jl"
+          grep -Fq 'termux_install_bionic_resources(pkg_root, pkg_uuid, platform)' \
+            "$JULIA_DATA/stdlib/v1.12/Pkg/src/Operations.jl"
+          test -s "$JULIA_DATA/stdlib/v1.12/Pkg/src/TermuxBionicArtifacts.jl"
           test -n "$(find "$JULIA_DATA/compiled/v1.12/Pkg" -type f -name '*.ji' -print -quit)"
-          test -s "$JULIA_DATA/environments/termux-factory/Project.toml"
-          test -s "$JULIA_DATA/environments/termux-factory/Manifest.toml"
-          for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers; do
+          for pkg in JLLWrappers Preferences; do
             test -d "$JULIA_DATA/packages/$pkg"
             test -n "$(find "$JULIA_DATA/compiled/v1.12/$pkg" -type f -name '*.ji' -print -quit)"
           done
-          test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3.so"
-          test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
-          grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \
-            "$JULIA_DATA/artifacts/Overrides.toml"
-          for product in libtbb.so libtbb.so.12; do
-            test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product"
-            test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product")" = \
-              /data/data/com.termux/files/usr/lib/libtbb.so
+          for pkg in FFTW FFTW_jll oneTBB_jll AbstractFFTs; do
+            test ! -e "$JULIA_DATA/packages/$pkg"
+            test ! -e "$JULIA_DATA/compiled/v1.12/$pkg"
           done
-          for product in libtbbmalloc.so libtbbmalloc.so.2; do
-            test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product"
-            test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product")" = \
-              /data/data/com.termux/files/usr/lib/libtbbmalloc.so
-          done
-          for product in libtbbmalloc_proxy.so libtbbmalloc_proxy.so.2; do
-            test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product"
-            test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product")" = \
-              /data/data/com.termux/files/usr/lib/libtbbmalloc_proxy.so
-          done
-          grep -Fq 'oneTBB = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/onetbb-bionic"' \
-            "$JULIA_DATA/artifacts/Overrides.toml"
-          dpkg-deb -f julia_*_aarch64.deb Depends | grep -Eq '(^|,)[[:space:]]*libtbb([[:space:]()]|,|$)'
-          test -s "$JULIA_DATA/termux/factory-support-v1"
-          grep -Fq 'oneTBB: Termux libtbb package, with JLL product and soname adapters' \
-            "$JULIA_DATA/termux/factory-support-v1"
+          test ! -e "$JULIA_DATA/environments/termux-factory"
+          test ! -e "$JULIA_DATA/artifacts/Overrides.toml"
+          test ! -e "$JULIA_DATA/termux/artifacts/fftw-bionic"
+          test ! -e "$JULIA_DATA/termux/artifacts/onetbb-bionic"
+          if dpkg-deb -f julia_*_aarch64.deb Depends | grep -Eq '(^|,)[[:space:]]*libtbb([[:space:]()]|,|$)'; then
+            echo "base Julia package still depends on optional libtbb" >&2
+            exit 1
+          fi
+          test -s "$JULIA_DATA/termux/factory-support-v2"
+          sha256sum -c julia-bionic-factory-cache-v1.12.6.tar.gz.sha256
+          CACHE_SHA=$(sha256sum julia-bionic-factory-cache-v1.12.6.tar.gz | cut -d' ' -f1)
+          grep -Fq "sha256 = \"$CACHE_SHA\"" \
+            "$JULIA_DATA/registries/TermuxRegistry/BionicArtifacts.toml"
+          grep -Fq "julia-bionic-factory-cache-v1.12.6.tar.gz" \
+            "$JULIA_DATA/registries/TermuxRegistry/BionicArtifacts.toml"
+          mkdir -p "$RUNNER_TEMP/factory-cache"
+          tar -xzf julia-bionic-factory-cache-v1.12.6.tar.gz -C "$RUNNER_TEMP/factory-cache"
+          grep -Fq 'julia_version = "1.12.6"' "$RUNNER_TEMP/factory-cache/TermuxCache.toml"
+          grep -Fq 'cpu_target = "generic"' "$RUNNER_TEMP/factory-cache/TermuxCache.toml"
+          test -n "$(find "$RUNNER_TEMP/factory-cache/compiled/v1.12/FFTW" -type f -name '*.ji' -print -quit)"
+          test -n "$(find "$RUNNER_TEMP/factory-cache/compiled/v1.12/oneTBB_jll" -type f -name '*.ji' -print -quit)"
           mkdir -p "$RUNNER_TEMP/pacx"
           tar -xf julia-*.pkg.tar.xz -C "$RUNNER_TEMP/pacx"
           diff <(cd "$RUNNER_TEMP/debx" && find . | sort) \
@@ -912,7 +881,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           COMMIT: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-latest' }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261201-r7' }}
         run: |
           set -euo pipefail
           cd bundle
@@ -921,7 +890,8 @@ jobs:
             exit 2
           }
           [ -s SHA256SUMS.txt ]
-          ls julia_*_aarch64.deb julia-*.pkg.tar.xz julia-termux-aarch64.tar.gz
+          ls julia_*_aarch64.deb julia-*.pkg.tar.xz julia-bionic-factory-cache-v1.12.6.tar.gz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz.sha256 julia-termux-aarch64.tar.gz
           cat > notes.md <<EOF
           Built by run $RUN_ID at $COMMIT, in termux-packages' own on-device mode on an
           arm64 runner.
@@ -946,6 +916,8 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" \
             julia_*_aarch64.deb julia-*.pkg.tar.xz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz.sha256 \
             julia-termux-aarch64.tar.gz SHA256SUMS.txt notes.md \
             --title "Julia 1.12.6 for Termux (aarch64)" \
             --target "$COMMIT" \

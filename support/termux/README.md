@@ -1,28 +1,30 @@
 # Termux Julia package defaults
 
-`scripts/inject-termux-defaults.sh` adds these files to the distributable Julia package
-after the cached Julia build completes:
+`build-package.yml` first restores the cached Julia `.deb`, then injects the
+Termux registry and a small Pkg hook. It rebuilds the patched Pkg cache on the
+ARM/Bionic runner and creates a separate Julia package-cache sidecar. Before
+the `.deb` is bundled, FFTW, oneTBB, their optional Julia sources and compiled
+images, the factory environment, and the build-only artifact overrides are
+removed from the base package.
 
-- `TermuxRegistry/` is a snapshot of
-  `Leonisaurov/TermuxRegistry` at `7bdd6e06073d8a76aa1da1314a57e69e65277762`.
-  It provides the bionic `JLLWrappers` 1.8.2 fork.
-- `Pkg-Registry.jl.patch` targets the Pkg source commit pinned by Julia 1.12.6
-  (`2060a4342550eb25d235f48282c98c882e25aa45`). It makes Pkg add `General` on
-  first use when the bundled Termux registry is already visible. The check keys
-  on the Termux registry UUID so Pkg's synthetic registry in its own precompile
-  workload does not trigger a network clone.
-- `FFTW` is fetched from the public `fftw-bionic` release and verified against
-  SHA256 `3c3e8f5081a111befb7f68d46e9aa1f8dd8168cde43d35f64bb62a4918907ec0`.
-  The package writes its UUID/name override to the read-only system depot and
-  stores the artifact alongside that depot.
-- `oneTBB_jll` uses Termux's prebuilt `libtbb` package. The factory adds `libtbb`
-  to the final package dependencies and ships adapters for both the JLL's
-  unversioned product names and versioned sonames, pointing to Termux's
-  prebuilt libraries. The older separately compiled oneTBB artifact is no longer
-  needed.
+- `TermuxRegistry/` carries the Bionic-aware `JLLWrappers` 1.8.2 fork and
+  `BionicArtifacts.toml`. The artifact entries pin the Bionic native release
+  URL, SHA256, and Git tree hash. CI inserts the matching cache sidecar URL and
+  SHA256 into the catalog inside the release package.
+- `Pkg-Registry.jl.patch` makes Pkg add `General` on first use when the bundled
+  Termux registry is already visible. It matches the Termux registry UUID so
+  Pkg's synthetic registry in its precompile workload stays offline.
+- `Pkg-BionicArtifacts.jl.patch` and `TermuxBionicArtifacts.jl` install the
+  matching native artifact and Julia cache into the first user depot before
+  Pkg's automatic precompile. Both downloads are SHA256-checked. Missing or
+  incompatible cache metadata fails the `Pkg.add` operation instead of asking
+  the phone to generate the cache.
+- The base retains Pkg, the Bionic-aware `JLLWrappers`, and `Preferences`
+  sources/caches. FFTW, oneTBB, and the remaining optional JLL stack arrive on
+  demand from their library and cache releases.
 
-The injection runs before pacman conversion so the `.deb` and `.pkg.tar.xz`
-carry identical runtime files. It does not modify the long Julia build cache.
-The build then regenerates and packages Pkg's compiled cache against the patched
-stdlib source. This avoids making the phone recompile the Pkg standard library
-on first use.
+The injection happens after Julia's long build, so it does not change the
+`packages/julia/**` cache key or require rebuilding Julia. The acceptance job
+uses an isolated user depot, runs normal `Pkg.add` with strict existing-cache
+loading, and checks the FFTW transform and oneTBB products before a release can
+be published.

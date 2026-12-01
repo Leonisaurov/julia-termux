@@ -1,0 +1,28 @@
+# Termux-only binary artifacts for JLLs whose upstream artifacts are glibc or
+# whose aarch64 Android artifact is missing. The matching cache asset is built
+# by CI for this exact Julia release and inserted into this file when packaging.
+schema = 1
+
+[cache]
+julia_version = "1.12.6"
+cpu_target = "generic"
+url = ""
+sha256 = ""
+
+[packages."f5851436-0d7a-5f13-b9de-f02708fd171a"]
+name = "FFTW_jll"
+version = "3.3.12+0"
+artifact = "FFTW"
+tree_sha1 = "6ba49882f557c6a1501834dad3711d5b475967ed"
+url = "https://github.com/Leonisaurov/julia-termux/releases/download/fftw-bionic/fftw-bionic-3.3.11-aarch64.tar.gz"
+sha256 = "3c3e8f5081a111befb7f68d46e9aa1f8dd8168cde43d35f64bb62a4918907ec0"
+subdir = "fftw-bionic"
+
+[packages."1317d2d5-d96f-522e-a858-c73665f53c3e"]
+name = "oneTBB_jll"
+version = "2023.1.0+0"
+artifact = "oneTBB"
+tree_sha1 = "e39d5cc61863becc819b6443c2ac1fc4eeaf682e"
+url = "https://github.com/Leonisaurov/julia-termux/releases/download/onetbb-bionic/onetbb-bionic-2023.1.0-aarch64.tar.gz"
+sha256 = "2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0"
+subdir = "onetbb-bionic"

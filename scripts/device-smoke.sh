@@ -146,8 +146,7 @@ install_pkgs() {
 		[ "${#packages[@]}" -gt 0 ] || return 1
 		pacman -U --noconfirm --overwrite '*' "${packages[@]}"
 	elif [ -s "$WORK/dpkg.list" ] && command -v apt >/dev/null 2>&1; then
-		# The factory package declares Termux runtime libraries such as libtbb.
-		# Let apt install those dependencies together with the local Julia .deb.
+		# Let apt install the Julia runtime dependencies together with the local .deb.
 		mapfile -t packages < <(sort -r "$WORK/dpkg.list")
 		[ "${#packages[@]}" -gt 0 ] || return 1
 		apt install -y "${packages[@]}"
@@ -297,10 +296,9 @@ m === nothing && error("regex did not match")
 println("regex+jit ok")
 '
 if [ "$NETWORK" = 1 ]; then
-	# Use a separate empty package depot and the pinned factory Manifest. Pkg.add
-	# downloads package metadata and missing native artifacts without auto-precompile;
-	# strict cache loading then proves that the Julia packages came from the images
-	# shipped in the system depot, not newly generated caches in this user depot.
+	# Use a fresh package depot and resolve the pinned FFTW/oneTBB versions. Pkg.add
+	# fetches their native artifacts and Julia cache sidecar before auto-precompile;
+	# strict cache loading then proves the user depot received those images.
 	check_factory_fftw() {
 		local name=factory_fftw_onetbb log="$WORK/out.factory_fftw_onetbb.log" rc
 		local project="$WORK/factory-project"
@@ -327,11 +325,9 @@ println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
 		}
 		check_factory_pkg_cache
 		mkdir -p "$project"
-		cp "$PREFIX/share/julia/environments/termux-factory/Project.toml" "$project/"
-		cp "$PREFIX/share/julia/environments/termux-factory/Manifest.toml" "$project/"
 		run_limited "${TIMEOUT:-900}" env \
 			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
-			JULIA_PKG_PRECOMPILE_AUTO=0 TERMUX_FACTORY_PROJECT="$project" \
+			JULIA_PKG_PRECOMPILE_AUTO=1 TERMUX_FACTORY_PROJECT="$project" \
 			JULIA_CPU_TARGET=generic \
 			julia --compiled-modules=strict --pkgimages=existing --startup=no -e '
 using Pkg
@@ -341,10 +337,9 @@ Pkg.add([
     Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
     Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
 ])
-Pkg.instantiate()
 wrappers = only([pkg for pkg in values(Pkg.dependencies()) if pkg.name == "JLLWrappers"])
 @assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
-println("FFTW/oneTBB package and artifact download: PASS")
+println("FFTW/oneTBB package, artifact, and cache downloads: PASS")
 ' >"$log" 2>&1
 		rc=$?
 		if [ "$rc" -eq 0 ]; then
@@ -363,11 +358,22 @@ println("FFTW + oneTBB precompiled first-run: PASS")
 ' >>"$log" 2>&1
 			rc=$?
 		fi
-		if [ "$rc" -eq 0 ] && \
-			find "$WORK/factory-depot/compiled" -type f \( -name '*.ji' -o -name '*.so' \) \
-				-print -quit 2>/dev/null | grep -q .; then
-			printf 'FAIL  %s created compiled files in the fresh user depot\n' "$name"
-			rc=1
+		if [ "$rc" -eq 0 ]; then
+			cache_markers=$(find "$WORK/factory-depot/termux/cache" -type f -name '*.installed' \
+				-print -quit 2>/dev/null || true)
+			[ -n "$cache_markers" ] || {
+				echo "Termux Julia cache sidecar was not installed" >>"$log"
+				rc=1
+			}
+			for pkg in FFTW FFTW_jll oneTBB_jll; do
+				for extension in ji so; do
+					find "$WORK/factory-depot/compiled/v1.12/$pkg" -type f \
+						-name "*.$extension" -print -quit 2>/dev/null | grep -q . || {
+						echo "downloaded cache is missing $pkg/*.$extension" >>"$log"
+						rc=1
+					}
+				done
+			done
 		fi
 		if [ "$rc" -eq 0 ]; then
 			printf 'PASS  %s\n' "$name"

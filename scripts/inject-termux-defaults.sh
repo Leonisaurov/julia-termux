@@ -19,6 +19,8 @@ done
 
 FFTW_URL="https://github.com/Leonisaurov/julia-termux/releases/download/fftw-bionic/fftw-bionic-3.3.11-aarch64.tar.gz"
 FFTW_SHA256="3c3e8f5081a111befb7f68d46e9aa1f8dd8168cde43d35f64bb62a4918907ec0"
+ONETBB_URL="https://github.com/Leonisaurov/julia-termux/releases/download/onetbb-bionic/onetbb-bionic-2023.1.0-aarch64.tar.gz"
+ONETBB_SHA256="2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0"
 PREFIX_REL="data/data/com.termux/files/usr"
 TMPBASE="${TMPDIR:-/tmp}"
 [ -d "$TMPBASE" ] && [ -w "$TMPBASE" ] || TMPBASE=/tmp
@@ -49,6 +51,28 @@ grep -Fq 'pkg_uuid' "$STDLIB/Pkg/src/Operations.jl" || {
 mkdir -p "$(dirname "$REGISTRY")"
 mkdir -p "$REGISTRY"
 cp -a "$ROOT/support/termux/TermuxRegistry/." "$REGISTRY/"
+[ -s "$REGISTRY/BionicArtifacts.toml" ] || {
+	echo "Termux Bionic artifact catalog is missing from the source registry" >&2
+	exit 4
+}
+
+PKG_OPERATIONS="$STDLIB/Pkg/src/Operations.jl"
+PKG_BIONIC_HELPER="$STDLIB/Pkg/src/TermuxBionicArtifacts.jl"
+cp "$ROOT/support/termux/TermuxBionicArtifacts.jl" "$PKG_BIONIC_HELPER"
+[ -s "$PKG_BIONIC_HELPER" ] || {
+	echo "Termux Bionic Pkg helper could not be staged into the package" >&2
+	exit 4
+}
+if ! grep -Fq 'termux_install_bionic_resources(pkg_root, pkg_uuid, platform)' "$PKG_OPERATIONS"; then
+	patch -p1 -d "$STDLIB" --dry-run \
+		-i "$ROOT/support/termux/Pkg-BionicArtifacts.jl.patch" >/dev/null
+	patch -p1 -d "$STDLIB" \
+		-i "$ROOT/support/termux/Pkg-BionicArtifacts.jl.patch" >/dev/null
+fi
+grep -Fq 'include("TermuxBionicArtifacts.jl")' "$PKG_OPERATIONS" || {
+	echo "Termux Bionic Pkg hook was not installed" >&2
+	exit 4
+}
 
 REGISTRY_SOURCE="$STDLIB/Pkg/src/Registry/Registry.jl"
 if ! grep -Fq 'has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in installed_uuids' "$REGISTRY_SOURCE"; then
@@ -69,44 +93,21 @@ fi
 	exit 5
 }
 
-# Termux already ships the same oneTBB ABI in its libtbb package. Keep the JLL's
-# expected sonames as tiny path adapters; the actual ELF files are installed by
-# Termux's package manager and are declared below as a runtime dependency.
-if [ -e "$ONETBB_ARTIFACT" ] || [ -L "$ONETBB_ARTIFACT" ]; then
-	rm -rf "$ONETBB_ARTIFACT"
+# Use the already-published Bionic oneTBB build while the factory caches are
+# created. The binary and cache are removed from the Julia base after CI has
+# produced their Pkg-downloadable sidecars.
+mkdir -p "$(dirname "$ONETBB_ARTIFACT")"
+if [ ! -f "$ONETBB_ARTIFACT/lib/libtbb.so" ]; then
+	curl --fail --location --retry 3 --output "$WORK/onetbb-bionic.tar.gz" "$ONETBB_URL"
+	echo "$ONETBB_SHA256  $WORK/onetbb-bionic.tar.gz" | sha256sum -c -
+	tar -xzf "$WORK/onetbb-bionic.tar.gz" -C "$(dirname "$ONETBB_ARTIFACT")" --no-same-owner
 fi
-mkdir -p "$ONETBB_ARTIFACT/lib"
-for pair in \
-	libtbb.so:libtbb.so \
-	libtbb.so.12:libtbb.so \
-	libtbbmalloc.so:libtbbmalloc.so \
-	libtbbmalloc.so.2:libtbbmalloc.so \
-	libtbbmalloc_proxy.so:libtbbmalloc_proxy.so \
-	libtbbmalloc_proxy.so.2:libtbbmalloc_proxy.so; do
-	product="${pair%%:*}"
-	termux_lib="${pair#*:}"
-	ln -s "$TERMUX_PREFIX/lib/$termux_lib" "$ONETBB_ARTIFACT/lib/$product"
-	[ -L "$ONETBB_ARTIFACT/lib/$product" ] || {
-		echo "could not create oneTBB adapter for $product" >&2
+for product in libtbb.so libtbbmalloc.so libtbbmalloc_proxy.so; do
+	[ -s "$ONETBB_ARTIFACT/lib/$product" ] || {
+		echo "oneTBB Bionic artifact is missing $product" >&2
 		exit 5
 	}
 done
-
-# `TERMUX_PKG_DEPENDS` is intentionally not changed here: this factory-only
-# dependency is added after the expensive Julia build, so it doesn't invalidate
-# the compiled package cache. Keep it in the final .deb metadata and therefore
-# in the pacman conversion too.
-if ! dpkg-deb --field "$DEB" Depends | tr ',' '\n' | sed 's/^[[:space:]]*//' | \
-	grep -Eq '^libtbb([[:space:]()]|$)'; then
-	if grep -q '^Depends:' "$CONTROL"; then
-		sed -i 's/^Depends:[[:space:]]*/Depends: libtbb, /' "$CONTROL" || {
-			echo "could not add the libtbb runtime dependency" >&2
-			exit 7
-		}
-	else
-		printf 'Depends: libtbb\n' >> "$CONTROL"
-	fi
-fi
 
 mkdir -p "$(dirname "$OVERRIDES")"
 if [ -f "$OVERRIDES" ]; then
@@ -147,7 +148,7 @@ cat > "$PKG_PREFIX/share/julia/termux/factory-support-v1" <<EOF
 TermuxRegistry: bundled bionic JLLWrappers fallback
 Pkg: fetch General automatically when only TermuxRegistry is installed
 FFTW: $FFTW_SHA256
-oneTBB: Termux libtbb package, with JLL product and soname adapters
+oneTBB: $ONETBB_SHA256
 EOF
 
 INSTALLED_SIZE="$(du -sk "$WORK/root/data" | awk '{print $1}')"

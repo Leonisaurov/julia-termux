@@ -21,9 +21,15 @@ la batería en un dispositivo físico. También siguen pendientes los otros 37
 overrides. Las secciones históricas conservan las mediciones y causas de los
 fallos anteriores.
 
-La r6 combina el artefacto FFTW Bionic construido para este port, `libtbb` de
-Termux con adapters para Julia y cachés precompiladas incluidas para Pkg y el
-conjunto de fábrica FFTW/oneTBB/JLLWrappers.
+El árbol de trabajo contiene el piloto local r7, todavía sin commit, CI ni
+publicación. Ese cambio mueve los artefactos nativos FFTW/oneTBB y sus imágenes
+Julia opcionales fuera del `.deb`: Pkg los descargará bajo demanda con hashes
+verificados antes de precompilar. r6 sigue siendo la candidata publicada; ni
+`julia-latest` ni los assets r6 han cambiado.
+
+La r6 publicada combina el artefacto FFTW Bionic construido para este port,
+`libtbb` de Termux con adapters para Julia y cachés precompiladas incluidas para
+Pkg y el conjunto de fábrica FFTW/oneTBB/JLLWrappers.
 El smoke carga esas cachés con `--compiled-modules=strict --pkgimages=existing`
 y un depot de usuario vacío, y confirma que no se generan caches Julia nuevas
 para ese conjunto. Esto evita la precompilación fría de esos paquetes; no significa
@@ -99,8 +105,9 @@ además de validar los otros 37 overrides y consumidores.
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
 | Candidata bionic publicada | r6; `.deb`, pacman, bundle y checksums disponibles |
-| Bibliotecas nativas | FFTW Bionic construido para el port; `libtbb` de Termux con adapters |
-| Cachés precompiladas | Pkg y conjunto de fábrica FFTW/oneTBB/JLLWrappers; smoke estricto sin cachés nuevas de usuario |
+| Piloto r7 de caché bajo demanda | Implementado localmente; falta build/CI Bionic y smoke físico |
+| Bibliotecas nativas de r6 | FFTW Bionic construido para el port; `libtbb` de Termux con adapters |
+| Cachés precompiladas de r6 | Pkg y conjunto de fábrica FFTW/oneTBB/JLLWrappers; smoke estricto sin cachés nuevas de usuario |
 | Build y publicación r6 | Run `46598560261`, cache hit; sin reconstruir Julia desde fuentes |
 | Smoke assets públicos | Run `46600908537`: 27/27 en rootfs Bionic ARM64; se omite `threads` por RSS |
 | Instalación rootless | Permisos del depot corregidos; `apt install` pasó en el smoke público |
@@ -108,6 +115,32 @@ además de validar los otros 37 overrides y consumidores.
 | Runtime bionic y FFTW_jll | QEMU ARM64/bionic: carga y FFT pasan |
 | Termux físico | r3: first-run FFTW/oneTBB confirmado; falta validar r6 |
 | Otros overrides | 37 pendientes |
+
+## 2026-12-01 — Implementar piloto de cachés bajo demanda
+
+El piloto mueve las bibliotecas nativas FFTW/oneTBB y las imágenes Julia de
+paquetes opcionales desde el paquete base a descargas bajo demanda de Pkg. Un
+catálogo en TermuxRegistry fija versiones, URL, SHA256 y Git tree hash de los
+artefactos Bionic. El sidecar de cachés fija Julia 1.12.6, aarch64 y CPU genérico;
+Pkg valida el checksum y manifiesto, instala los `.ji` antes de la precompilación
+automática y deja los dos binarios nativos en el depot de usuario. Se elimina la
+dependencia opcional `libtbb` del `.deb` base.
+
+La aceptación nueva construye un depot aislado a partir del `.deb`, conserva las
+cachés de bibliotecas estándar, ejecuta `Pkg.add` con carga estricta de imágenes
+existentes y prueba FFTW/oneTBB. La prueba de dispositivo también verifica que
+aparezca el marcador de sidecar y que existan las imágenes descargadas en el
+depot limpio. El workflow publica el cache asset junto con el paquete bajo un
+tag de pre-release r7; `julia-latest` queda sin tocar.
+
+Gates locales pasados: `scripts/lint-workflows.sh`, `bash -n` de los scripts
+modificados, `git diff --check`, parseo del catálogo TOML, aplicación en seco del
+patch contra el commit exacto de Pkg usado por Julia 1.12.6, y ejecución del
+inyector sobre un `.deb` fixture con los artefactos publicados (SHA256 y helper
+instalado). No hay Julia ni rootfs Termux ARM64 en esta máquina, así que aún no
+se ha ejecutado el smoke Julia, el build ARM64 ni el primer `Pkg.add` en un
+teléfono. El cambio sigue siendo piloto para FFTW/oneTBB; los otros 37 overrides
+no forman parte de esta tanda.
 
 ## 2026-12-01 — Candidata r6: dpkg rootless y smoke sobre la release pública
 

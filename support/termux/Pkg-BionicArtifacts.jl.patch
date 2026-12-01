@@ -1,0 +1,9 @@
+--- a/Pkg/src/Operations.jl
++++ b/Pkg/src/Operations.jl
+@@ -7 +7 @@
+-import LibGit2, Dates, TOML
++import LibGit2, Dates, TOML, SHA
+@@ -17,0 +18 @@
++include("TermuxBionicArtifacts.jl")
+@@ -879,0 +880 @@
++    termux_install_bionic_resources(pkg_root, pkg_uuid, platform)
