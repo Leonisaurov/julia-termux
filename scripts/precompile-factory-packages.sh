@@ -30,6 +30,7 @@ WORK="$(mktemp -d "$TMPBASE/precompile-factory-packages.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 FACTORY_DEPOT="$PREFIX/share/julia"
 REGISTRY_DEPOT="$WORK/registry-depot"
+TERMUX_REGISTRY_DEPOT="$WORK/termux-registry-depot"
 FACTORY_ENV="$FACTORY_DEPOT/environments/termux-factory"
 JULIA_BIN="$PREFIX/bin/julia"
 # Julia on Android defaults tempdir() to /data/local/tmp; the CI rootfs has no
@@ -46,10 +47,14 @@ JULIA_MM="$(TMPDIR="$PREFIX/tmp" "$JULIA_BIN" --startup-file=no \
 	-e 'print(VERSION.major, ".", VERSION.minor)')"
 
 # Keep General outside the package's system depot. Package sources and compiled
-# caches go into the system depot; only the registry index remains temporary.
+# caches go into the system depot; registries remain temporary. The defaults
+# are injected into the .deb, not installed into the already-running CI prefix,
+# so stage that exact bundled registry for package resolution here.
 mkdir -p "$REGISTRY_DEPOT"
+mkdir -p "$TERMUX_REGISTRY_DEPOT/registries"
+cp -a "$ROOT/support/termux/TermuxRegistry" "$TERMUX_REGISTRY_DEPOT/registries/"
 echo "== seed General in the temporary build depot"
-env JULIA_DEPOT_PATH="$REGISTRY_DEPOT:$FACTORY_DEPOT" \
+env JULIA_DEPOT_PATH="$REGISTRY_DEPOT:$FACTORY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 	TMPDIR="$PREFIX/tmp" \
 	JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
@@ -61,7 +66,7 @@ println("temporary General registry: PASS")
 
 echo "== precompile pinned FFTW and oneTBB Julia packages in the system depot"
 timeout --signal=TERM --kill-after=30 900 \
-	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT" \
+	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
 		JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic \
 		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
@@ -86,7 +91,7 @@ println("factory Julia packages precompiled: PASS")
 
 echo "== require existing package caches in the factory environment"
 timeout --signal=TERM --kill-after=30 180 \
-	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT" \
+	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
 		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
