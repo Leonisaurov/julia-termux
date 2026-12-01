@@ -323,7 +323,10 @@ println("FFTW + oneTBB first-run install: PASS")
 			pass=$((pass + 1))
 		else
 			printf 'FAIL  %s (rc=%s)\n' "$name" "$rc"
-			sed -e 's|^|        |' "$log" | head -20
+			printf '        --- log start ---\n'
+			sed -n '1,8{s|^|        |;p;}' "$log"
+			printf '        --- log end ---\n'
+			tail -40 "$log" | sed 's|^|        |'
 			fail=$((fail + 1))
 		fi
 	}
