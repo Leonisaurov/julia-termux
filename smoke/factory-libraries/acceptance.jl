@@ -50,25 +50,31 @@ plan = plan_fft(x64)
 @assert isapprox(ifft(plan * x64), x64; atol=1e-12, rtol=1e-12)
 println("PASS: FFTW Float64, Float32, real, 2D, and reusable-plan transforms")
 
-# The JLL handles must resolve to all three Termux-backed products.
-@assert oneTBB_jll.libtbb != C_NULL
-@assert oneTBB_jll.libtbbmalloc != C_NULL
-@assert oneTBB_jll.libtbbmalloc_proxy != C_NULL
+# On Bionic, this JLLWrappers fork exports product paths as strings. Open those
+# paths explicitly before looking up native allocator symbols.
+tbb_paths = [oneTBB_jll.libtbb, oneTBB_jll.libtbbmalloc, oneTBB_jll.libtbbmalloc_proxy]
+@assert all(isfile, tbb_paths) "oneTBB JLL product path is missing"
+tbb_handles = Libdl.dlopen.(tbb_paths)
+@assert all(handle -> handle != C_NULL, tbb_handles)
 
-# Exercise the C allocator API, not just dlopen: allocate, touch, verify, free.
-scalable_malloc = Libdl.dlsym(oneTBB_jll.libtbbmalloc, :scalable_malloc)
-scalable_free = Libdl.dlsym(oneTBB_jll.libtbbmalloc, :scalable_free)
-memory = ccall(scalable_malloc, Ptr{UInt8}, (Csize_t,), Csize_t(4096))
-memory == C_NULL && error("oneTBB scalable_malloc returned NULL")
+# Exercise the C allocator API: allocate, touch, verify, and free native memory.
 try
-	for i in 1:4096
-		unsafe_store!(memory, UInt8(i % 251), i)
+	scalable_malloc = Libdl.dlsym(tbb_handles[2], :scalable_malloc)
+	scalable_free = Libdl.dlsym(tbb_handles[2], :scalable_free)
+	memory = ccall(scalable_malloc, Ptr{UInt8}, (Csize_t,), Csize_t(4096))
+	memory == C_NULL && error("oneTBB scalable_malloc returned NULL")
+	try
+		for i in 1:4096
+			unsafe_store!(memory, UInt8(i % 251), i)
+		end
+		@assert unsafe_load(memory, 1) == UInt8(1)
+		@assert unsafe_load(memory, 2048) == UInt8(2048 % 251)
+		@assert unsafe_load(memory, 4096) == UInt8(4096 % 251)
+	finally
+		ccall(scalable_free, Cvoid, (Ptr{UInt8},), memory)
 	end
-	@assert unsafe_load(memory, 1) == UInt8(1)
-	@assert unsafe_load(memory, 2048) == UInt8(2048 % 251)
-	@assert unsafe_load(memory, 4096) == UInt8(4096 % 251)
 finally
-	ccall(scalable_free, Cvoid, (Ptr{UInt8},), memory)
+	foreach(Libdl.dlclose, tbb_handles)
 end
 println("PASS: oneTBB scalable allocator allocate/write/read/free")
 
