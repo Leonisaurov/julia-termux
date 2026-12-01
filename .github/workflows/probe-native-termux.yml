@@ -177,7 +177,8 @@ jobs:
           sudo touch "$system_hosts"
           # pkg.julialang.org redirects to a regional endpoint. The network smoke
           # also fetches Julia's VERSION from raw.githubusercontent.com.
-          for hostname in github.com pkg.julialang.org us-east.pkg.julialang.org \
+          for hostname in github.com release-assets.githubusercontent.com \
+              pkg.julialang.org us-east.pkg.julialang.org \
               storage.julialang.net raw.githubusercontent.com; do
             mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
             [ "${#ips[@]}" -gt 0 ] || { echo "host resolver returned no IPv4 address for $hostname" >&2; exit 1; }
@@ -201,7 +202,8 @@ jobs:
           set +o allexport
           "$PREFIX/bin/python" - <<'PY'
           import socket
-          for name in ("github.com", "pkg.julialang.org", "us-east.pkg.julialang.org",
+          for name in ("github.com", "release-assets.githubusercontent.com",
+                       "pkg.julialang.org", "us-east.pkg.julialang.org",
                        "storage.julialang.net", "raw.githubusercontent.com"):
               print(name, "->", socket.gethostbyname(name))
           PY
