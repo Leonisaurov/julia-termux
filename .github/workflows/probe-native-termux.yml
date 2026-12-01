@@ -303,8 +303,9 @@ jobs:
             julia --startup=no --project="$project" \
               --compiled-modules=strict --pkgimages=existing \
               smoke/factory-libraries/acceptance.jl
-          if find "$empty/compiled" -type f \
-              \( -name '*.ji' -o -name '*.so' \) -print -quit 2>/dev/null | grep -q .; then
+          compiled_images="$(find "$empty/compiled" -type f \
+            \( -name '*.ji' -o -name '*.so' \) -print -quit 2>/dev/null || true)"
+          if [ -n "$compiled_images" ]; then
             echo "FAIL: acceptance run generated compiled package images in the fresh depot" >&2
             exit 1
           fi
