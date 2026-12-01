@@ -33,40 +33,43 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
   vuelve a escribirlos, esos nombres siguen siendo la ruta muerta. Tampoco existe
   `packages/llvm-julia`: hoy LLVM se compila desde `deps/llvm.mk`.
 
-## Estado actual (2026-11-30)
+## Estado actual (2026-12-01)
 
-La release estable `julia-latest` conserva el paquete anterior. La candidata
-con `HostPlatform().tags["libc"] == "bionic"` está disponible como pre-release
-[`julia-bionic-factory-preview-20261130-r3`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261130-r3).
-Incluye de fábrica TermuxRegistry, `JLLWrappers` 1.8.2, los artefactos bionic de
-FFTW y oneTBB con sus overrides y el patch de Pkg que instala General
-automáticamente al detectar que no está en los depots instalados. El workflow
-`46510315034` reutilizó el paquete Julia cacheado y verificó el bundle antes de
-publicar r3. La candidata de fábrica anterior era `r2`. La release
-`julia-bionic-preview-20261130` todavía requiere configurar FFTW manualmente.
-En Termux físico, `r2` pasó el primer `Pkg.add("FFTW")` desde un depot vacío, pero
-marcó `oneTBB_jll` con `✗`: upstream no publica un artefacto Android. Se construyó
-oneTBB para Bionic y pasó una prueba nativa que carga sus tres bibliotecas y ejecuta
-`parallel_for` (run `46509227678`). El run `46510315034` integró el artefacto y
-publicó r3. El usuario confirmó después desde un depot vacío que `FFTW` y los tres
-productos de `oneTBB_jll` precompilan/cargan y que el round-trip FFT funciona:
-**`FFTW + oneTBB first-run: PASS`**. El smoke r3 pasó en CI sobre un rootfs Bionic
-ARM64, con **22 pass / 0 fail** ([run `46537364440`](https://github.com/Leonisaurov/julia-termux/actions/runs/46537364440));
-el tag de estrés `threads` (>2 GB RSS) se omite por defecto. La batería completa en
-Android físico y los otros 37 overrides siguen pendientes.
+La release estable `julia-latest` sigue intacta. La candidata para Termux con
+`HostPlatform().tags["libc"] == "bionic"` es la pre-release
+[`julia-bionic-factory-preview-20261201-r5`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r5).
+Incluye TermuxRegistry, los defaults de FFTW y oneTBB, sus bibliotecas Bionic
+con nombres de producto y sonames, el bootstrap de General en Pkg y la caché
+compilada de Pkg generada en CI. Así el primer arranque reutiliza la caché y el
+teléfono no tiene que compilar Pkg para instalar paquetes.
+La Julia del paquete y las bibliotecas nativas llegan preconstruidas. Al añadir
+paquetes Julia como FFTW, Pkg aún puede generar sus cachés de paquetes en el
+teléfono si no las encuentra en el depot; r5 elimina la compilación fría de Pkg,
+pero no trae cachés para todo el ecosistema Julia.
+
+El build y la publicación con caché de Julia fueron correctos ([run
+`46562605720`](https://github.com/Leonisaurov/julia-termux/actions/runs/46562605720)).
+Después, CI descargó la release pública, verificó los hashes e instaló el paquete
+en un rootfs Bionic ARM64: **27 pass / 0 fail** ([smoke
+`46564606385`](https://github.com/Leonisaurov/julia-termux/actions/runs/46564606385)),
+incluidos el arranque de Pkg desde la caché incluida, `Pkg.add`, FFTW y los tres
+productos de `oneTBB_jll`. El tag de estrés `threads` (>2 GB RSS) se omite por
+defecto. El usuario confirmó anteriormente el first-run de FFTW y oneTBB en un
+teléfono con r3; falta instalar r5 y ejecutar la batería completa en un teléfono.
+También faltan los otros 37 overrides y consumidores.
 
 | Pieza | Estado |
 |---|---|
-| Release estable `julia-latest` | Conservada sin cambios; paquete anterior, smoke histórico 21/21 |
-| Candidata bionic publicada | `julia-bionic-factory-preview-20261130-r3`; defaults, FFTW y oneTBB integrados |
-| Artefacto bionic de oneTBB | Construido, publicado e integrado; aceptación nativa y CI pasaron |
-| Integración de fábrica | r3: `.deb`/pacman verificados; `FFTW` + `oneTBB_jll` first-run pasa en teléfono |
+| Release estable `julia-latest` | Conservada sin cambios; smoke histórico 21/21 |
+| Candidata bionic publicada | `julia-bionic-factory-preview-20261201-r5`; `.deb`, pacman, bundle y checksums |
+| Artefacto bionic de oneTBB | Construido e integrado; adapters incluyen nombres de producto y sonames |
+| Integración de fábrica | r5: bootstrap, defaults FFTW/oneTBB y caché precompilada de Pkg |
 | Fallback de `Artifacts` para bionic | CI 5/5, incluida la plataforma host bionic |
 | Rebuild con el fallback | CI verde (`46426037535`); defaults integrados publicados en `46476708196` con cache hit |
 | Julia, BLAS, SparseArrays, SuiteSparse y LibGit2 | QEMU ARM64/bionic: pasan |
 | FFTW_jll | QEMU: override UUID/nombre, wrapper `-gnu`, `dlopen` y FFT plan/execute pasan |
-| Smoke r3 en rootfs Bionic/ARM64 | CI `46537364440`: 22 pass / 0 fail; tag stress `threads` omitido por RSS |
-| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
+| Smoke r5 en rootfs Bionic/ARM64 | CI `46564606385`: 27 pass / 0 fail; tag stress `threads` omitido por RSS |
+| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; falta instalar r5 y validar otros 37 overrides |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
 `PROGRESS.md` y `PLAN-plataforma-bionic.md`.
@@ -136,19 +139,22 @@ directorio que el loader no mira. El detalle con marcas de tiempo está en
 `PROGRESS.md`. No uses `gh run watch`: devolvió 0 en runs fallidos
 (`PROGRESS.md` "Notas").
 
-### 4. Por qué nunca se compila Julia en el teléfono
+### 4. Por qué Julia se construye en CI
 
 El rebuild nativo tardó 66 min en el runner y el workflow completo 75 min; con
 cache hit, la corrida de publicación tardó 12 min. Un teléfono de 11 GB no
-alcanza para compilar Julia. El teléfono **solo descarga, instala y prueba**.
+alcanza para compilar Julia desde fuentes. El paquete lleva Julia, sus bibliotecas
+nativas y las cachés de las stdlibs construidas en CI. Pkg puede precompilar las
+dependencias Julia que se añadan después; r5 incluye la caché de Pkg parcheado y
+evita ese primer coste para el propio Pkg.
 
 ## Descargar e instalar la candidata bionic
 
-En Termux con apt, descarga el `.deb` y sus checksums desde la
-[pre-release r3](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261130-r3):
+En el shell predeterminado de Termux (fish), descarga el `.deb` y sus checksums desde la
+[pre-release r5](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r5):
 
-```bash
-BASE=https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261130-r3
+```fish
+set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261201-r5
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
@@ -160,24 +166,31 @@ julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform(
 `dpkg -i` reinstala el mismo número de versión sobre el paquete que ya tengas.
 Para una instalación nueva con dependencias aún no instaladas, usa
 `apt install ./julia_1.12.6_aarch64.deb`. En Termux basado en pacman, descarga
-`julia-1.12.6-0-aarch64.pkg.tar.xz` desde el mismo tag y ejecuta
-`pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz`.
+el paquete y comprueba su hash antes de instalarlo:
 
-La candidata r3 incluye el bootstrap, FFTW y oneTBB. Para comprobar desde un
-depot de usuario vacío que ambos JLLs cargan y que FFTW calcula, usa:
+```fish
+curl -fL "$BASE/julia-1.12.6-0-aarch64.pkg.tar.xz" -o julia-1.12.6-0-aarch64.pkg.tar.xz
+grep '  julia-1.12.6-0-aarch64.pkg.tar.xz$' SHA256SUMS.txt | sha256sum -c -
+pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz
+```
 
-```bash
-JULIA_DEPOT_PATH="$(mktemp -d):$PREFIX/share/julia" JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
-julia --startup-file=no -e 'using Pkg, Test; Pkg.activate(mktempdir()); Pkg.add(["FFTW", "oneTBB_jll"]); using FFTW, oneTBB_jll; @test oneTBB_jll.libtbb != C_NULL; @test oneTBB_jll.libtbbmalloc != C_NULL; @test oneTBB_jll.libtbbmalloc_proxy != C_NULL; x = ComplexF64[1,2,3,4]; @test ifft(fft(x)) ≈ x; println("FFTW + oneTBB first-run: PASS")'
+La candidata r5 incluye el bootstrap, FFTW y oneTBB. Para comprobar desde un
+depot de usuario vacío que ambos JLLs cargan y que FFTW calcula, usa el comando
+que el smoke de CI ejecuta:
+
+```fish
+set TEST_DEPOT (mktemp -d)
+env JULIA_DEPOT_PATH="$TEST_DEPOT:$PREFIX/share/julia" JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 julia --startup-file=no -e 'using Pkg, Test; Pkg.activate(mktempdir()); Pkg.add(["FFTW", "oneTBB_jll"]); using FFTW, oneTBB_jll; @test oneTBB_jll.libtbb != C_NULL; @test oneTBB_jll.libtbbmalloc != C_NULL; @test oneTBB_jll.libtbbmalloc_proxy != C_NULL; x = ComplexF64[1,2,3,4]; @test ifft(fft(x)) ≈ x; println("FFTW + oneTBB first-run: PASS")'
 ```
 
 El comando solo añade el depot vacío y el depot de sistema del paquete; no usa
-`~/.julia`. También puedes ejecutar la batería acotada del repositorio con
-`bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
-de RSS por defecto. CI ejecuta ese smoke sobre un rootfs Bionic; allí el límite de
-la precompilación fría se eleva a 2.5 GB. La corrida CI activa `--runtests`, no
-`--network`; el first-run FFTW/oneTBB está confirmado en el teléfono. El smoke
-completo en Android físico y los otros JLLs siguen pendientes.
+`~/.julia`. En CI, el first-run de r5 pasó junto con el arranque de Pkg desde la
+caché enviada dentro del paquete. También puedes ejecutar la batería acotada del
+repositorio con `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
+de RSS por defecto. CI ejecuta `--network --runtests` sobre un rootfs Bionic; allí
+el límite de la precompilación fría se eleva a 2.5 GB. El first-run FFTW/oneTBB
+fue confirmado en el teléfono con r3. El smoke completo de r5 en Android físico
+y los otros JLLs siguen pendientes.
 
 ## Cómo instalar la release estable actual
 

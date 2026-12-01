@@ -51,9 +51,13 @@ materializado por `.github/actions/termux-builder/action.yml`.
   cambios.
 - Ante un fallo: **diagnóstico completo antes de tocar código.** No recompiles a
   ciegas.
-- El teléfono **no compila Julia**: solo descarga, instala y prueba. El último
-  rebuild del runner tardó 66 min (75 min el workflow); el hit de caché tardó
-  12 min. Un teléfono de 11 GB no alcanza para compilar Julia.
+- El teléfono no compila Julia/LLVM desde fuentes: solo descarga e instala el
+  runtime ya compilado. Pkg puede precompilar paquetes Julia descargados durante
+  su primer uso. r5 incluye la caché de Pkg parcheado y usa bibliotecas nativas
+  preconstruidas de Termux donde son compatibles; no contiene cachés para todo
+  el ecosistema Julia. El último rebuild del runner tardó 66 min (75 min el
+  workflow); el hit de caché tardó 12 min. Un teléfono de 11 GB no alcanza para
+  compilar Julia.
 
 ### Gate local obligatorio
 
@@ -90,8 +94,9 @@ fallo" de `PROGRESS.md`).
   `julia-latest`.**
 - Inspección de un run: `gh run view <id> --json status,conclusion` es la fuente
   de verdad; `gh run watch` devolvió 0 en runs fallidos (PROGRESS "Notas").
-- Definición de hecho está en `scripts/device-smoke.sh` (se corre **en el
-  dispositivo**, nunca en CI): "compila" no es "funciona".
+- La aceptación está en `scripts/device-smoke.sh`. CI la corre en un rootfs
+  Bionic ARM64; la prueba final de compatibilidad con Android requiere correrla
+  también en el dispositivo. "Compila" no es "funciona".
 
 ## Reglas del árbol de paquetes
 
@@ -129,23 +134,19 @@ Ejemplos reales del repo: `fix(julia): link the versioned sonames before make
 starts`, `test(gate): demand an answer for every versioned soname the source
 dlopens`.
 
-## Estado actual (2026-11-30)
+## Estado actual (2026-12-01)
 
-La release estable `julia-latest` conserva el paquete anterior; su smoke histórico en
-Termux pasó 21/21. La candidata bionic inicial `julia-bionic-preview-20261130` requirió
-configuración manual. La candidata de fábrica `julia-bionic-factory-preview-20261130-r2`
-(run `46476708196`) incluye TermuxRegistry, el patch de Pkg que detecta General por UUID,
-el artefacto bionic y su override. El pipeline reutilizó la caché, publicó `.deb` y
-pacman, y verificó que sus payloads coincidan. En Termux físico, `r2` ya pasó el
-primer `Pkg.add("FFTW")` desde un depot vacío y una FFT real sin configuración manual.
-El mismo log marcó `oneTBB_jll` con fallo de precompilación, aunque FFTW funcionó;
-la causa fue que upstream no ofrece un artefacto Android para oneTBB. El artefacto
-Bionic ya está construido: el run `46509227678` cargó las tres bibliotecas y ejecutó
-`parallel_for`. El run `46510315034` integró el artefacto, verificó el bundle y
-publicó r3. El usuario confirmó en Termux físico `FFTW + oneTBB first-run: PASS`
-desde un depot vacío. El smoke completo y los otros 37 overrides siguen pendientes.
-La candidata r1 quedó marcada como sustituida.
-Mantén `julia-latest` sin cambios hasta la validación completa.
+La release estable `julia-latest` sigue intacta; su smoke histórico en Termux pasó
+21/21. La pre-release de fábrica r5
+(`julia-bionic-factory-preview-20261201-r5`, run `46562605720`) incluye
+TermuxRegistry, el bootstrap de General, los defaults de FFTW y oneTBB con
+artefacto/sonames compatibles y la caché compilada de Pkg. El smoke posterior
+descargó los assets públicos, verificó sus hashes y pasó 27/27 checks en un
+rootfs Bionic ARM64 (run `46564606385`), incluidas la caché de Pkg, FFTW y los
+tres productos de `oneTBB_jll`. El usuario confirmó el first-run FFTW/oneTBB en
+un teléfono con r3; r5 aún necesita validación en un teléfono. Los 37 overrides
+restantes también quedan pendientes. El teléfono no compila Julia desde fuentes,
+pero Pkg puede crear cachés de paquetes Julia al usar dependencias nuevas.
 
 ## Dónde mirar
 
