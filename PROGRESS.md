@@ -26,10 +26,12 @@ patch de Pkg inyectado después del build. El workflow ahora genera esa caché e
 el runner y la empaqueta. El primer intento (`46554389614`) encontró que el
 patch impedía compilar Pkg sin red; la corrección local identifica
 TermuxRegistry por UUID y ya pasó aplicación upstream e inyección idempotente.
-El segundo build cacheado (`46556546338`) pasó y el `.ji` de Pkg cargó sin
-compilar. Su smoke confirmó la caché y 26 checks; el fallo restante fue que
-`oneTBB_jll` necesita también el nombre de producto `libtbb.so`, además del
-soname versionado. Esta revisión no está publicada.
+El build cacheado `46556546338` pasó y el `.ji` de Pkg cargó sin compilar. Su
+smoke confirmó la caché y 26 checks; detectó que `oneTBB_jll` necesita también
+el nombre de producto `libtbb.so`, además del soname versionado. El build
+corregido `46559773058` y el smoke de su bundle `46561560891` pasaron: **27 pass
+/ 0 fail**. Solo se omitió el stress `threads` de alto RSS. Es una prueba de
+rootfs Bionic ARM64, no del kernel de un teléfono Android.
 
 El fallback fail-closed de `Artifacts` quedó integrado en el paquete candidato:
 una entrada glibc solo se acepta en bionic cuando su hash tiene override explícito.
@@ -62,14 +64,14 @@ además de validar los otros 37 overrides y consumidores.
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
 | Candidata bionic anterior | Pre-release `julia-bionic-preview-20261130` (bootstrap manual) |
-| Candidata con defaults | r4 en validación; build cacheado `46556546338` verde |
+| Candidata con defaults | r5 lista para publicar; smoke `46561560891` pasó 27/27 |
 | Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de HostPlatform |
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
-| Publicación | `r2` con defaults corregidos y `r3` con oneTBB publicadas; r4 no publicada |
+| Publicación | r2, r3 y r4 son previews; r5 pendiente de publicación; `julia-latest` intacto |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
-| oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa; `oneTBB_jll` carga en Termux físico con r3 |
-| Smoke rootfs Bionic/ARM64 | r3: CI `46537364440` 22/22; r4 con caché: 26 pass / 1 fail por alias de libtbb |
-| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
+| oneTBB_jll | Termux `libtbb` con adapters de producto y soname; first-run de fábrica pasa en r5 |
+| Smoke rootfs Bionic/ARM64 | r3: CI `46537364440` 22/22; r5: CI `46561560891` 27/27; se omite `threads` (>2 GB RSS) |
+| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; falta instalar r5 en teléfono y validar otros 37 overrides |
 | Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
 
 ## 2026-11-30 — Empaquetar la caché de Pkg parcheado
@@ -95,10 +97,11 @@ El segundo run (`46556546338`, commit `19f70d3`) pasó el gate ARM64, restauró 
 caché de Julia y generó la caché de Pkg parcheado sin red. También cargó Pkg con
 `--compiled-modules=existing` y verificó los payloads de `.deb`, pacman y bundle.
 El smoke acepta ahora un `build_run_id` para probar el artefacto de Actions
-directamente, sin publicarlo antes de validar el first-run completo. La nueva
-prueba detectó que el adapter solo llevaba nombres versionados y no el nombre
+directamente, sin publicarlo antes de validar el first-run completo. La prueba
+detectó que el adapter solo llevaba nombres versionados y no el nombre
 `libtbb.so` declarado por `oneTBB_jll`; la corrección añade y valida ambos
-nombres de cada producto. El build cacheado y smoke corregidos quedan pendientes.
+nombres de cada producto. El build cacheado y smoke corregidos pasaron en
+`46559773058` y `46561560891`; la pre-release r5 está lista para publicación.
 
 ## 2026-11-30 — Smoke r3 en rootfs Bionic
 
