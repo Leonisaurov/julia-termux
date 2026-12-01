@@ -216,6 +216,12 @@ println("oneTBB native libraries: PASS")
 '
 ```
 
+Para una aceptación más completa, el proyecto
+[`smoke/factory-libraries`](smoke/factory-libraries/) prueba FFTW en varias
+precisiones y dimensiones, una operación BLAS y la API de asignación escalable
+de oneTBB. Se ejecuta con cachés estrictas y verifica que no se escriban imágenes
+compiladas nuevas en el depot temporal.
+
 Este smoke solo carga stdlibs ya precompiladas y bibliotecas nativas; no descarga
 paquetes ni usa `~/.julia`. Para probar además el `Pkg.add` frío de FFTW/oneTBB,
 la CI pasó el first-run de r6. También puedes ejecutar la batería acotada del
