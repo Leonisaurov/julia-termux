@@ -162,35 +162,6 @@ install_pkgs() {
 }
 if ! install_pkgs; then
 	echo "package installation failed" >&2
-	echo "install uid/gid: $(id -u):$(id -g)" >&2
-	for path in \
-		"$PREFIX" "$PREFIX/bin" "$PREFIX/bin/bash" "$PREFIX/tmp" \
-		"$PREFIX/share" "$PREFIX/share/julia" "$PREFIX/share/julia/packages" \
-		"$PREFIX/share/julia/packages/AbstractFFTs" \
-		"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5" \
-		"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5/.github"; do
-		stat -c 'Termux view: mode=%a owner=%u:%g %n' "$path" >&2 || true
-	done
-	probe_dir="$PREFIX/share/julia/packages/AbstractFFTs/4iQz5/.github"
-	if [ -d "$probe_dir" ]; then
-		probe_file="$probe_dir/.device-smoke-write-probe"
-		if touch "$probe_file"; then
-			echo "Termux view: direct write to package dir succeeded" >&2
-			rm -f "$probe_file"
-		else
-			echo "Termux view: direct write to package dir failed" >&2
-		fi
-	else
-		echo "Termux view: package destination directory is missing or inaccessible" >&2
-	fi
-	if [ -n "${SMOKE_HOST_STAT:-}" ]; then
-		for path in \
-			"$PREFIX/bin/bash" "$WORK" "$PREFIX/share" "$PREFIX/share/julia" \
-			"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5/.github"; do
-			env -u LD_PRELOAD "$SMOKE_HOST_STAT" -Lc \
-				'host view: mode=%a owner=%u:%g %n' "$path" >&2 || true
-		done
-	fi
 	exit 5
 fi
 echo "installed; hash table refreshed for: $(command -v julia || echo none)"

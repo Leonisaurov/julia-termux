@@ -153,12 +153,12 @@ cp -a "$FACTORY_DEPOT/packages/." "$DEST/packages/"
 cp -a "$FACTORY_DEPOT/compiled/v$JULIA_MM/." "$DEST/compiled/v$JULIA_MM/"
 cp -a "$FACTORY_ENV" "$DEST/environments/"
 
-# Julia's content-addressed package trees are commonly read-only. Termux installs
-# as the app user, while the .deb records files as root:root; dpkg writes each
-# file through a sibling *.dpkg-new, so every package user needs directory write
-# access. These paths live below Termux's app-private prefix (the parent is not
-# traversable by other Android apps).
-find "$DEST" -type d -exec chmod a+rwx {} +
+# Termux installs as the app user. dpkg extracts each file as *.dpkg-new, applies
+# its archived mode, then reopens it for fsync. Read-only Julia cache files make
+# that reopen fail with EACCES in a rootless install, so preserve owner write on
+# files and directories inside the bundled depot.
+find "$DEST" -type d -exec chmod u+rwx {} +
+find "$DEST" -type f -exec chmod u+w {} +
 
 INSTALLED_SIZE="$(du -sk "$WORK_ROOT/data" | awk '{print $1}')"
 sed -i "s/^Installed-Size: .*/Installed-Size: $INSTALLED_SIZE/" \
