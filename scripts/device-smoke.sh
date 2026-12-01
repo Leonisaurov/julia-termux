@@ -342,7 +342,7 @@ Pkg.add([
     Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
 ])
 Pkg.instantiate()
-wrappers = only(filter(pkg -> pkg.name == "JLLWrappers", values(Pkg.dependencies())))
+wrappers = only([pkg for pkg in values(Pkg.dependencies()) if pkg.name == "JLLWrappers"])
 @assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
 println("FFTW/oneTBB package and artifact download: PASS")
 ' >"$log" 2>&1

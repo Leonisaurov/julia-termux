@@ -46,13 +46,34 @@ done
 JULIA_MM="$(TMPDIR="$PREFIX/tmp" "$JULIA_BIN" --startup-file=no \
 	-e 'print(VERSION.major, ".", VERSION.minor)')"
 
+# Extract the injected package once. The runner is still using the pre-injection
+# install, so mirror the bundle's registry, native artifacts, and overrides into
+# its live system depot before Julia resolves or loads the JLL packages.
+WORK_ROOT="$WORK/root"
+dpkg-deb -R "$DEB" "$WORK_ROOT"
+BUNDLED_JULIA="$WORK_ROOT/$PKG_PREFIX_REL/share/julia"
+for bundled_path in \
+	"$BUNDLED_JULIA/registries/TermuxRegistry/Registry.toml" \
+	"$BUNDLED_JULIA/artifacts/Overrides.toml" \
+	"$BUNDLED_JULIA/termux/artifacts/fftw-bionic/lib/libfftw3.so" \
+	"$BUNDLED_JULIA/termux/artifacts/onetbb-bionic/lib/libtbb.so"; do
+	[ -e "$bundled_path" ] || {
+		echo "injected factory support is missing from $DEB: $bundled_path" >&2
+		exit 4
+	}
+done
+mkdir -p "$FACTORY_DEPOT/artifacts" "$FACTORY_DEPOT/termux/artifacts"
+cp -a "$BUNDLED_JULIA/artifacts/Overrides.toml" "$FACTORY_DEPOT/artifacts/Overrides.toml"
+cp -a "$BUNDLED_JULIA/termux/artifacts/fftw-bionic" "$FACTORY_DEPOT/termux/artifacts/"
+cp -a "$BUNDLED_JULIA/termux/artifacts/onetbb-bionic" "$FACTORY_DEPOT/termux/artifacts/"
+
 # Keep General outside the package's system depot. Package sources and compiled
 # caches go into the system depot; registries remain temporary. The defaults
 # are injected into the .deb, not installed into the already-running CI prefix,
 # so stage that exact bundled registry for package resolution here.
 mkdir -p "$REGISTRY_DEPOT"
 mkdir -p "$TERMUX_REGISTRY_DEPOT/registries"
-cp -a "$ROOT/support/termux/TermuxRegistry" "$TERMUX_REGISTRY_DEPOT/registries/"
+cp -a "$BUNDLED_JULIA/registries/TermuxRegistry" "$TERMUX_REGISTRY_DEPOT/registries/"
 echo "== seed General in the temporary build depot"
 env JULIA_DEPOT_PATH="$REGISTRY_DEPOT:$FACTORY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 	TMPDIR="$PREFIX/tmp" \
@@ -83,7 +104,7 @@ Pkg.add([
     # Bionic-aware TermuxRegistry fork into the shipped cache environment.
     Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
 ])
-wrappers = only(filter(pkg -> pkg.name == "JLLWrappers", values(Pkg.dependencies())))
+wrappers = only([pkg for pkg in values(Pkg.dependencies()) if pkg.name == "JLLWrappers"])
 @assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
 Pkg.precompile()
 println("factory Julia packages precompiled: PASS")
@@ -126,9 +147,7 @@ if [ -d "$ARTIFACTS" ]; then
 	find "$ARTIFACTS" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
 fi
 
-WORK_ROOT="$WORK/root"
-dpkg-deb -R "$DEB" "$WORK_ROOT"
-DEST="$WORK_ROOT/$PKG_PREFIX_REL/share/julia"
+DEST="$BUNDLED_JULIA"
 mkdir -p "$DEST/packages" "$DEST/compiled/v$JULIA_MM" "$DEST/environments"
 cp -a "$FACTORY_DEPOT/packages/." "$DEST/packages/"
 cp -a "$FACTORY_DEPOT/compiled/v$JULIA_MM/." "$DEST/compiled/v$JULIA_MM/"
