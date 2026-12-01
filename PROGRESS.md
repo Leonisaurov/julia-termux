@@ -13,13 +13,37 @@
 
 Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
 `julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; su smoke histórico pasó
-**21/21 comprobaciones** y no se modificó. La pre-release de fábrica r5 está
-publicada. CI descargó los assets públicos, verificó hashes, instaló el paquete
-en un rootfs Bionic ARM64 y pasó **27/27 checks** (`46564606385`). Este rootfs no
-representa el kernel de un teléfono Android; falta instalar r5 y ejecutar la
-batería completa en el teléfono. También siguen pendientes los otros 37 overrides.
-La documentación histórica debajo conserva las mediciones y causas de los fallos
-de build de octubre.
+**21/21 comprobaciones** y no se modificó. La pre-release de fábrica r6 ya está
+publicada como `julia-bionic-factory-preview-20261201-r6`; su smoke de assets
+públicos pasó **27/27** en un rootfs Bionic ARM64 (`46600908537`). Ese rootfs no
+representa el kernel de un teléfono Android, así que falta instalar r6 y ejecutar
+la batería en un dispositivo físico. También siguen pendientes los otros 37
+overrides. Las secciones históricas conservan las mediciones y causas de los
+fallos anteriores.
+
+La r6 combina el artefacto FFTW Bionic construido para este port, `libtbb` de
+Termux con adapters para Julia y cachés precompiladas incluidas para Pkg y el
+conjunto de fábrica FFTW/oneTBB/JLLWrappers.
+El smoke carga esas cachés con `--compiled-modules=strict --pkgimages=existing`
+y un depot de usuario vacío, y confirma que no se generan caches Julia nuevas
+para ese conjunto. Esto evita la precompilación fría de esos paquetes; no significa
+que todo el ecosistema Julia venga precompilado ni que Julia deje de compilar
+métodos durante la ejecución.
+
+El build y publicación r6 (`46598560261`) reutilizaron la caché del runtime:
+no reconstruyeron el runtime Julia desde fuentes. El smoke sobre la release
+pública (`46600908537`) verificó
+hashes, instaló el `.deb` con `apt` y pasó **27 pass / 0 fail**, incluidos
+`factory_pkg_cache`, `factory_fftw_onetbb`, `Pkg.add`, `juliac --trim=safe` y los
+tags Julia `ccall`, `llvmcall`, `regex` y `sysinfo`. El tag de estrés `threads`
+(>2 GB RSS) se omite por defecto; los checks pequeños de hilos pasan.
+
+La causa final del error de instalación rootless también quedó corregida. dpkg
+extrae ficheros de caché con modo 0444 bajo nombres `.dpkg-new` y después los
+reabre para `fsync`; la app Termux no podía escribirlos con su UID. El empaquetado
+ahora habilita escritura del dueño para los ficheros del depot incluido, conservando
+el resto de permisos acotados. El smoke de assets públicos confirma la instalación
+con `apt` de principio a fin.
 
 La iteración de fábrica r4 pasó **25 checks** en rootfs Bionic ARM64; la prueba
 first-run de FFTW/oneTBB llegó al límite de 300 s porque compilaba Pkg desde el
@@ -74,16 +98,43 @@ además de validar los otros 37 overrides y consumidores.
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
-| Candidata bionic anterior | Pre-release `julia-bionic-preview-20261130` (bootstrap manual) |
-| Candidata con defaults | r5 publicada; smoke del bundle `46561560891` pasó 27/27 |
-| Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de HostPlatform |
-| Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
-| Publicación | r5: run `46562605720`; `julia-latest` intacto |
-| Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
-| oneTBB_jll | Termux `libtbb` con adapters de producto y soname; first-run de fábrica pasa en r5 |
-| Smoke rootfs Bionic/ARM64 | r5 publicado: CI `46564606385` 27/27; se omite `threads` (>2 GB RSS) |
-| Termux físico | r3: `FFTW + oneTBB first-run: PASS`; falta instalar r5 en teléfono y validar otros 37 overrides |
-| Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
+| Candidata bionic publicada | r6; `.deb`, pacman, bundle y checksums disponibles |
+| Bibliotecas nativas | FFTW Bionic construido para el port; `libtbb` de Termux con adapters |
+| Cachés precompiladas | Pkg y conjunto de fábrica FFTW/oneTBB/JLLWrappers; smoke estricto sin cachés nuevas de usuario |
+| Build y publicación r6 | Run `46598560261`, cache hit; sin reconstruir Julia desde fuentes |
+| Smoke assets públicos | Run `46600908537`: 27/27 en rootfs Bionic ARM64; se omite `threads` por RSS |
+| Instalación rootless | Permisos del depot corregidos; `apt install` pasó en el smoke público |
+| Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de `HostPlatform` |
+| Runtime bionic y FFTW_jll | QEMU ARM64/bionic: carga y FFT pasan |
+| Termux físico | r3: first-run FFTW/oneTBB confirmado; falta validar r6 |
+| Otros overrides | 37 pendientes |
+
+## 2026-12-01 — Candidata r6: dpkg rootless y smoke sobre la release pública
+
+La r5 ya cargaba las cachés de Pkg, FFTW y oneTBB, pero la instalación del `.deb`
+fallaba en Termux rootless con `Permission denied` al crear un archivo
+`.dpkg-new`. Revisar dpkg 1.22.6 mostró el ciclo exacto: extrae el archivo con
+su modo archivado, luego lo reabre para sincronizarlo (`fsync`). Las entradas del
+depot Julia estaban en modo 0444; el UID de la app no podía reabrirlas para
+escritura. Los directorios ya eran escribibles, por lo que abrirlos globalmente
+no resolvía el problema.
+
+`scripts/precompile-factory-packages.sh` ahora da permiso de escritura al dueño
+para los ficheros del depot empaquetado y rwx al dueño de sus directorios. Esto
+permite la instalación rootless y mantiene los permisos limitados al propietario.
+El build/publicación del tag
+[`julia-bionic-factory-preview-20261201-r6`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r6)
+corrió en `46598560261`: la restauración de caché tuvo hit y se omitió compilar
+Julia; el bundle y el `.deb` pasaron verificación.
+
+Después se lanzó smoke usando los assets **descargados de la release pública**
+(`46600908537`), y no solo el artefacto interno de build. La descarga verificó
+`julia_1.12.6_aarch64.deb: OK`; `apt install` terminó correctamente y el resumen
+fue **27 pass / 0 fail**. Pasaron `factory_pkg_cache`, `factory_fftw_onetbb`,
+`pkg_add`, `juliac_trim` y los tags `ccall`, `llvmcall`, `regex` y `sysinfo`.
+Se omite el tag de estrés `threads` por su consumo alto de memoria. La prueba está
+en rootfs Bionic ARM64; la validación de r6 en un Termux físico y los otros 37
+overrides siguen pendientes. `julia-latest` no se movió.
 
 ## 2026-11-30 — Empaquetar la caché de Pkg parcheado
 

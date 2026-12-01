@@ -53,11 +53,11 @@ materializado por `.github/actions/termux-builder/action.yml`.
   ciegas.
 - El teléfono no compila Julia/LLVM desde fuentes: solo descarga e instala el
   runtime ya compilado. Pkg puede precompilar paquetes Julia descargados durante
-  su primer uso. r5 incluye la caché de Pkg parcheado y usa bibliotecas nativas
-  preconstruidas de Termux donde son compatibles; no contiene cachés para todo
-  el ecosistema Julia. El último rebuild del runner tardó 66 min (75 min el
-  workflow); el hit de caché tardó 12 min. Un teléfono de 11 GB no alcanza para
-  compilar Julia.
+  su primer uso. r6 incluye cachés precompiladas de Pkg y del conjunto de
+  fábrica FFTW/oneTBB, y usa el artefacto FFTW Bionic del port y `libtbb` de
+  Termux donde son compatibles; no contiene cachés para todo el ecosistema Julia. El último
+  rebuild del runner tardó 66 min (75 min el workflow); el hit de caché tardó
+  12 min. Un teléfono de 11 GB no alcanza para compilar Julia.
 
 ### Gate local obligatorio
 
@@ -137,16 +137,25 @@ dlopens`.
 ## Estado actual (2026-12-01)
 
 La release estable `julia-latest` sigue intacta; su smoke histórico en Termux pasó
-21/21. La pre-release de fábrica r5
-(`julia-bionic-factory-preview-20261201-r5`, run `46562605720`) incluye
-TermuxRegistry, el bootstrap de General, los defaults de FFTW y oneTBB con
-artefacto/sonames compatibles y la caché compilada de Pkg. El smoke posterior
-descargó los assets públicos, verificó sus hashes y pasó 27/27 checks en un
-rootfs Bionic ARM64 (run `46564606385`), incluidas la caché de Pkg, FFTW y los
-tres productos de `oneTBB_jll`. El usuario confirmó el first-run FFTW/oneTBB en
-un teléfono con r3; r5 aún necesita validación en un teléfono. Los 37 overrides
-restantes también quedan pendientes. El teléfono no compila Julia desde fuentes,
-pero Pkg puede crear cachés de paquetes Julia al usar dependencias nuevas.
+21/21. La pre-release de fábrica r6
+(`julia-bionic-factory-preview-20261201-r6`, run `46598560261`) integra
+TermuxRegistry, el bootstrap de General, los defaults de FFTW/oneTBB, artefactos
+Bionic compatibles y cachés precompiladas de Pkg y del conjunto de fábrica. El
+smoke descargó los assets públicos, verificó hashes, instaló el `.deb` con `apt`
+y pasó 27/27 checks en rootfs Bionic ARM64 (run `46600908537`), incluidos
+`factory_pkg_cache`, `factory_fftw_onetbb`, `Pkg.add` y `juliac --trim=safe`.
+También se corrigió la instalación rootless: los archivos de la caché dentro del
+`.deb` ahora conservan escritura para su dueño, necesaria para que `dpkg` cree y
+sincronice sus archivos temporales `.dpkg-new`.
+
+r6 combina el artefacto FFTW Bionic del port y `libtbb` de Termux con las cachés
+precompiladas de Julia incluidas en el paquete. Las comprobaciones estrictas
+`--compiled-modules=strict --pkgimages=existing` verifican que el conjunto de
+fábrica Pkg/FFTW/oneTBB/JLLWrappers se carga sin crear cachés en el depot del
+usuario. Julia puede seguir compilando código en ejecución y Pkg puede tener que
+precompilar paquetes ajenos a ese conjunto. CI usa rootfs Bionic ARM64, no el
+kernel de un teléfono Android: r6 aún requiere validación física. También quedan
+pendientes los otros 37 overrides.
 
 ## Dónde mirar
 
