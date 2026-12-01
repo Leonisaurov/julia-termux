@@ -179,7 +179,10 @@ check() {
 		pass=$((pass + 1))
 	else
 		printf 'FAIL  %s (rc=%s)\n' "$name" "$rc"
-		sed -e 's|^|        |' "$log" | head -15
+			echo "        log start:"
+			sed -n '1,8p' "$log" | sed 's|^|        |'
+			echo "        log end:"
+			tail -40 "$log" | sed 's|^|        |'
 		fail=$((fail + 1))
 	fi
 }
