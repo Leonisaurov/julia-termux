@@ -21,11 +21,13 @@ la batería en un dispositivo físico. También siguen pendientes los otros 37
 overrides. Las secciones históricas conservan las mediciones y causas de los
 fallos anteriores.
 
-El árbol de trabajo contiene el piloto local r7, todavía sin commit, CI ni
-publicación. Ese cambio mueve los artefactos nativos FFTW/oneTBB y sus imágenes
-Julia opcionales fuera del `.deb`: Pkg los descargará bajo demanda con hashes
-verificados antes de precompilar. r6 sigue siendo la candidata publicada; ni
-`julia-latest` ni los assets r6 han cambiado.
+El piloto r7 está en el commit `7c50f17` de esta rama, pero no se publicó. El
+primer run (`46731577832`) tuvo gate ARM y cache hit; inyección y precompilación
+de FFTW/oneTBB pasaron, pero el smoke cache-only falló al cargar Pkg desde una
+copia temporal del depot. El workflow omitió bundle/publicación. El smoke ahora
+mantiene la ruta real del depot y aparta temporalmente las imágenes opcionales;
+esta corrección aún espera otra ejecución. r6 sigue siendo la candidata
+publicada; ni `julia-latest` ni sus assets cambiaron.
 
 La r6 publicada combina el artefacto FFTW Bionic construido para este port,
 `libtbb` de Termux con adapters para Julia y cachés precompiladas incluidas para
@@ -105,7 +107,7 @@ además de validar los otros 37 overrides y consumidores.
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
 | Candidata bionic publicada | r6; `.deb`, pacman, bundle y checksums disponibles |
-| Piloto r7 de caché bajo demanda | Implementado localmente; falta build/CI Bionic y smoke físico |
+| Piloto r7 de caché bajo demanda | Commit `7c50f17`; smoke CI falló por la ruta temporal del depot; corrección pendiente de CI |
 | Bibliotecas nativas de r6 | FFTW Bionic construido para el port; `libtbb` de Termux con adapters |
 | Cachés precompiladas de r6 | Pkg y conjunto de fábrica FFTW/oneTBB/JLLWrappers; smoke estricto sin cachés nuevas de usuario |
 | Build y publicación r6 | Run `46598560261`, cache hit; sin reconstruir Julia desde fuentes |
@@ -126,21 +128,24 @@ Pkg valida el checksum y manifiesto, instala los `.ji` antes de la precompilaci�
 automática y deja los dos binarios nativos en el depot de usuario. Se elimina la
 dependencia opcional `libtbb` del `.deb` base.
 
-La aceptación nueva construye un depot aislado a partir del `.deb`, conserva las
-cachés de bibliotecas estándar, ejecuta `Pkg.add` con carga estricta de imágenes
-existentes y prueba FFTW/oneTBB. La prueba de dispositivo también verifica que
-aparezca el marcador de sidecar y que existan las imágenes descargadas en el
-depot limpio. El workflow publica el cache asset junto con el paquete bajo un
-tag de pre-release r7; `julia-latest` queda sin tocar.
+La aceptación nueva revisa el `.deb`, usa la ruta real del depot de sistema y
+aparta temporalmente de ella los archivos opcionales que el build dejó en el
+runner. Así conserva la identidad de las cachés como en Termux, con un depot de
+usuario nuevo. Ejecuta `Pkg.add` con carga estricta de imágenes existentes y
+prueba FFTW/oneTBB. La prueba de dispositivo también verifica el marcador y las
+imágenes del sidecar en su depot limpio. El workflow publicará el cache asset
+junto con el paquete solo cuando el smoke pase; `julia-latest` queda sin tocar.
 
-Gates locales pasados: `scripts/lint-workflows.sh`, `bash -n` de los scripts
-modificados, `git diff --check`, parseo del catálogo TOML, aplicación en seco del
-patch contra el commit exacto de Pkg usado por Julia 1.12.6, y ejecución del
-inyector sobre un `.deb` fixture con los artefactos publicados (SHA256 y helper
-instalado). No hay Julia ni rootfs Termux ARM64 en esta máquina, así que aún no
-se ha ejecutado el smoke Julia, el build ARM64 ni el primer `Pkg.add` en un
-teléfono. El cambio sigue siendo piloto para FFTW/oneTBB; los otros 37 overrides
-no forman parte de esta tanda.
+Gates locales pasados: `scripts/lint-workflows.sh`, `bash -n`, `git diff --check`,
+parseo del catálogo TOML, aplicación en seco del patch contra el commit exacto de
+Pkg y el inyector sobre un `.deb` fixture con SHA256 reales. En el run
+`46731577832`, el gate completo pasó en 2m17s, la caché de Julia tuvo hit (sin
+reconstrucción), `juliac`, inyección, Pkg y precompilación de fábrica pasaron.
+Falló `Verify Pkg downloads...` antes de completar `Pkg.add`, al intentar cargar
+la imagen de Pkg desde un depot copiado; la prueba no llegó a FFTW/oneTBB. El
+bundle y la publicación se omitieron. El smoke actualizado conserva el path real
+del depot y es el siguiente cambio por validar en CI. El teléfono físico y los
+otros 37 overrides siguen pendientes.
 
 ## 2026-12-01 — Candidata r6: dpkg rootless y smoke sobre la release pública
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# CI acceptance for Pkg's Bionic artifact/cache sidecar path. It runs from a
-# fresh user depot and an isolated view of the shipped Julia base, so factory
-# libraries and optional package images cannot be found in the build depot.
+# CI acceptance for Pkg's Bionic artifact/cache sidecar path. It keeps Julia's
+# real system depot path (compiled images can be path-sensitive), while moving
+# build-only factory sources, images, artifacts, and overrides out of the way.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -16,22 +16,43 @@ TMPBASE="${TMPDIR:-$PREFIX/tmp}"
 }
 
 WORK="$(mktemp -d "$TMPBASE/bionic-cache-smoke.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/package" "$WORK/user-depot" "$WORK/system-depot" "$WORK/project"
+declare -a HIDDEN_ORIGINALS=() HIDDEN_STASHES=()
+restore_hidden() {
+	local index original stash
+	for ((index=${#HIDDEN_ORIGINALS[@]} - 1; index >= 0; index--)); do
+		original="${HIDDEN_ORIGINALS[$index]}"
+		stash="${HIDDEN_STASHES[$index]}"
+		if [ -e "$stash" ] || [ -L "$stash" ]; then
+			mkdir -p "$(dirname "$original")"
+			mv "$stash" "$original"
+		fi
+	done
+}
+cleanup() {
+	restore_hidden
+	rm -rf "$WORK"
+}
+trap cleanup EXIT
+hide_path() {
+	local original="$1" stash="$2"
+	if [ -e "$original" ] || [ -L "$original" ]; then
+		mkdir -p "$(dirname "$stash")"
+		mv "$original" "$stash"
+		HIDDEN_ORIGINALS+=("$original")
+		HIDDEN_STASHES+=("$stash")
+	fi
+}
+
+mkdir -p "$WORK/package" "$WORK/user-depot" "$WORK/project"
 dpkg-deb -x "$DEB" "$WORK/package"
 JULIA_DATA="$WORK/package/data/data/com.termux/files/usr/share/julia"
-SYSTEM_DEPOT="$WORK/system-depot"
+SYSTEM_DEPOT="$PREFIX/share/julia"
 USER_DEPOT="$WORK/user-depot"
 
 compiled="$JULIA_DATA/compiled/v1.12"
 [ -d "$compiled/Pkg" ] || { echo "base package is missing compiled/Pkg" >&2; exit 3; }
-mkdir -p "$SYSTEM_DEPOT/compiled/v1.12"
-# Preserve the base's complete stdlib cache closure while excluding nothing
-# implicitly: optional FFTW/oneTBB images must already have been stripped from
-# the .deb by the factory packaging step.
-cp -a "$compiled/." "$SYSTEM_DEPOT/compiled/v1.12/"
 for package in FFTW FFTW_jll oneTBB_jll AbstractFFTs; do
-	[ ! -e "$SYSTEM_DEPOT/compiled/v1.12/$package" ] || {
+	[ ! -e "$compiled/$package" ] || {
 		echo "optional $package cache leaked into the Julia base package" >&2
 		exit 3
 	}
@@ -39,13 +60,11 @@ done
 for package in JLLWrappers Preferences; do
 	src="$JULIA_DATA/packages/$package"
 	[ -d "$src" ] || { echo "base package is missing packages/$package" >&2; exit 3; }
-	mkdir -p "$SYSTEM_DEPOT/packages"
-	cp -a "$src" "$SYSTEM_DEPOT/packages/"
 done
-mkdir -p "$SYSTEM_DEPOT/registries"
-cp -a "$JULIA_DATA/registries/TermuxRegistry" "$SYSTEM_DEPOT/registries/"
+mkdir -p "$USER_DEPOT/registries"
+cp -a "$JULIA_DATA/registries/TermuxRegistry" "$USER_DEPOT/registries/"
 
-catalog="$SYSTEM_DEPOT/registries/TermuxRegistry/BionicArtifacts.toml"
+catalog="$USER_DEPOT/registries/TermuxRegistry/BionicArtifacts.toml"
 cache_path="$(realpath "$CACHE")"
 cache_url="file://$cache_path"
 catalog_tmp="$catalog.tmp"
@@ -60,6 +79,37 @@ awk -v url="$cache_url" '
 	exit 3
 }
 mv "$catalog_tmp" "$catalog"
+
+# Keep the actual Julia system depot path so its stdlib caches load with the
+# same cache identity as on a device. Hide every optional package image/source
+# listed by the sidecar, plus the build-time Bionic artifacts and overrides.
+mapfile -t FACTORY_PACKAGES < <(
+	tar -tzf "$CACHE" |
+		sed -nE 's#^\./compiled/v1\.12/([^/]+)/.*#\1#p' | sort -u
+)
+[ "${#FACTORY_PACKAGES[@]}" -gt 0 ] || {
+	echo "factory cache sidecar has no compiled package directories" >&2
+	exit 4
+}
+for package in "${FACTORY_PACKAGES[@]}"; do
+	case "$package" in JLLWrappers|Preferences) continue ;; esac
+	hide_path "$SYSTEM_DEPOT/packages/$package" "$WORK/hidden/packages/$package"
+	hide_path "$SYSTEM_DEPOT/compiled/v1.12/$package" "$WORK/hidden/compiled/v1.12/$package"
+done
+hide_path "$SYSTEM_DEPOT/environments/termux-factory" "$WORK/hidden/environments/termux-factory"
+hide_path "$SYSTEM_DEPOT/artifacts/Overrides.toml" "$WORK/hidden/artifacts/Overrides.toml"
+hide_path "$SYSTEM_DEPOT/termux/artifacts/fftw-bionic" "$WORK/hidden/termux/artifacts/fftw-bionic"
+hide_path "$SYSTEM_DEPOT/termux/artifacts/onetbb-bionic" "$WORK/hidden/termux/artifacts/onetbb-bionic"
+for package in FFTW FFTW_jll oneTBB_jll AbstractFFTs; do
+	[ ! -e "$SYSTEM_DEPOT/packages/$package" ] || {
+		echo "optional $package source leaked into the system depot view" >&2
+		exit 4
+	}
+	[ ! -e "$SYSTEM_DEPOT/compiled/v1.12/$package" ] || {
+		echo "optional $package cache leaked into the system depot view" >&2
+		exit 4
+	}
+done
 
 echo "== Pkg.add from fresh depots with cache-only precompilation"
 export JULIA_DEPOT_PATH="$USER_DEPOT:$SYSTEM_DEPOT"

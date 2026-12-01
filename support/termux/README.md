@@ -25,6 +25,7 @@ removed from the base package.
 
 The injection happens after Julia's long build, so it does not change the
 `packages/julia/**` cache key or require rebuilding Julia. The acceptance job
-uses an isolated user depot, runs normal `Pkg.add` with strict existing-cache
-loading, and checks the FFTW transform and oneTBB products before a release can
-be published.
+uses a fresh user depot and the real system-depot path, temporarily hiding the
+build-only optional files so Julia's own cache identity stays valid. It runs
+normal `Pkg.add` with strict existing-cache loading and checks the FFTW
+transform and oneTBB products before a release can be published.
