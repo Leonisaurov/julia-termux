@@ -142,6 +142,12 @@ install_pkgs() {
 		mapfile -t packages < "$WORK/pacman.list"
 		[ "${#packages[@]}" -gt 0 ] || return 1
 		pacman -U --noconfirm --overwrite '*' "${packages[@]}"
+	elif [ -s "$WORK/dpkg.list" ] && command -v apt >/dev/null 2>&1; then
+		# The factory package declares Termux runtime libraries such as libtbb.
+		# Let apt install those dependencies together with the local Julia .deb.
+		mapfile -t packages < <(sort -r "$WORK/dpkg.list")
+		[ "${#packages[@]}" -gt 0 ] || return 1
+		apt install -y "${packages[@]}"
 	elif [ -s "$WORK/dpkg.list" ] && command -v dpkg >/dev/null 2>&1; then
 		# llvm-julia must land before julia if the recipe splits them
 		mapfile -t packages < <(sort -r "$WORK/dpkg.list")

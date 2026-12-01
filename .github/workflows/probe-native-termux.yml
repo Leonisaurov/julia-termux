@@ -7,7 +7,13 @@ name: probe-native-termux
 # compilation, no host-tool Exec-format workarounds, and CI then uses the same method
 # that already works on the device.  Nothing here compiles Julia.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Pre-release tag containing the factory bundle to smoke"
+        type: string
+        required: true
+        default: julia-bionic-factory-preview-20261201-r4
 
 permissions:
   contents: read
@@ -113,7 +119,7 @@ jobs:
           readelf -l "$TMPDIR/probe" | sed -n '/INTERP/,+1p'
 
   smoke:
-    name: smoke the published r3 package
+    name: smoke the selected factory package
     needs: rootfs
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
@@ -124,7 +130,7 @@ jobs:
         uses: ./.github/actions/termux-builder
         with:
           recipe: packages/julia/build.sh
-          packages: util-linux procps
+          packages: util-linux procps libtbb
 
       - name: Rehearse the recipe in the materialised prefix
         shell: bash
@@ -163,10 +169,10 @@ jobs:
           touch "$hosts"
           sudo mkdir -p /system/etc
           sudo touch "$system_hosts"
-          # pkg.julialang.org redirects to a regional endpoint; Bionic does not
-          # inherit the runner's DNS, so include the redirect target too.
+          # pkg.julialang.org redirects to a regional endpoint. The network smoke
+          # also fetches Julia's VERSION from raw.githubusercontent.com.
           for hostname in github.com pkg.julialang.org us-east.pkg.julialang.org \
-              storage.julialang.net; do
+              storage.julialang.net raw.githubusercontent.com; do
             mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
             [ "${#ips[@]}" -gt 0 ] || { echo "host resolver returned no IPv4 address for $hostname" >&2; exit 1; }
             for ip in "${ips[@]}"; do
@@ -190,19 +196,21 @@ jobs:
           "$PREFIX/bin/python" - <<'PY'
           import socket
           for name in ("github.com", "pkg.julialang.org", "us-east.pkg.julialang.org",
-                       "storage.julialang.net"):
+                       "storage.julialang.net", "raw.githubusercontent.com"):
               print(name, "->", socket.gethostbyname(name))
           PY
           GIT_TERMINAL_PROMPT=0 "$PREFIX/bin/git" \
             ls-remote https://github.com/JuliaRegistries/General.git HEAD
 
-      - name: Download and verify the r3 bundle
+      - name: Download and verify the selected bundle
         shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/julia-smoke-release"
           mkdir -p "$dir"
-          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/julia-bionic-factory-preview-20261130-r3"
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
           for name in julia-termux-aarch64.tar.gz julia_1.12.6_aarch64.deb \
               julia-1.12.6-0-aarch64.pkg.tar.xz SHA256SUMS.txt; do
             curl --fail --silent --show-error --location --retry 3 \
@@ -231,7 +239,7 @@ jobs:
           export SMOKE_DF="$TERMUX_BUILDER_HOSTBIN/df"
           "$PREFIX/bin/bash" scripts/device-smoke.sh \
             "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
-            --runtests
+            --network --runtests
 
       - name: Upload cold-start Julia logs
         if: always()

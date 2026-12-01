@@ -19,8 +19,6 @@ done
 
 FFTW_URL="https://github.com/Leonisaurov/julia-termux/releases/download/fftw-bionic/fftw-bionic-3.3.11-aarch64.tar.gz"
 FFTW_SHA256="3c3e8f5081a111befb7f68d46e9aa1f8dd8168cde43d35f64bb62a4918907ec0"
-ONETBB_URL="https://github.com/Leonisaurov/julia-termux/releases/download/onetbb-bionic/onetbb-bionic-2023.1.0-aarch64.tar.gz"
-ONETBB_SHA256="2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0"
 PREFIX_REL="data/data/com.termux/files/usr"
 TMPBASE="${TMPDIR:-/tmp}"
 [ -d "$TMPBASE" ] && [ -w "$TMPBASE" ] || TMPBASE=/tmp
@@ -37,6 +35,7 @@ INSTALLED_ARTIFACT="$TERMUX_PREFIX/share/julia/termux/artifacts/fftw-bionic"
 ONETBB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
 INSTALLED_ONETBB="$TERMUX_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
 OVERRIDES="$PKG_PREFIX/share/julia/artifacts/Overrides.toml"
+CONTROL="$WORK/root/DEBIAN/control"
 
 [ -d "$STDLIB/Pkg/src/Registry" ] || {
 	echo "Pkg 1.12 sources are missing from the package" >&2
@@ -70,18 +69,41 @@ fi
 	exit 5
 }
 
-mkdir -p "$(dirname "$ONETBB_ARTIFACT")"
-if [ ! -f "$ONETBB_ARTIFACT/lib/libtbb.so.12" ]; then
-	curl --fail --location --retry 3 --output "$WORK/onetbb-bionic.tar.gz" "$ONETBB_URL"
-	echo "$ONETBB_SHA256  $WORK/onetbb-bionic.tar.gz" | sha256sum -c -
-	tar -xzf "$WORK/onetbb-bionic.tar.gz" -C "$(dirname "$ONETBB_ARTIFACT")" --no-same-owner
+# Termux already ships the same oneTBB ABI in its libtbb package. Keep the JLL's
+# expected sonames as tiny path adapters; the actual ELF files are installed by
+# Termux's package manager and are declared below as a runtime dependency.
+if [ -e "$ONETBB_ARTIFACT" ] || [ -L "$ONETBB_ARTIFACT" ]; then
+	rm -rf "$ONETBB_ARTIFACT"
 fi
-for lib in libtbb.so.12 libtbbmalloc.so.2 libtbbmalloc_proxy.so.2; do
-	[ -f "$ONETBB_ARTIFACT/lib/$lib" ] || {
-		echo "oneTBB bionic artifact is missing $lib" >&2
+mkdir -p "$ONETBB_ARTIFACT/lib"
+for pair in \
+	libtbb.so.12:libtbb.so \
+	libtbbmalloc.so.2:libtbbmalloc.so \
+	libtbbmalloc_proxy.so.2:libtbbmalloc_proxy.so; do
+	product="${pair%%:*}"
+	termux_lib="${pair#*:}"
+	ln -s "$TERMUX_PREFIX/lib/$termux_lib" "$ONETBB_ARTIFACT/lib/$product"
+	[ -L "$ONETBB_ARTIFACT/lib/$product" ] || {
+		echo "could not create oneTBB adapter for $product" >&2
 		exit 5
 	}
 done
+
+# `TERMUX_PKG_DEPENDS` is intentionally not changed here: this factory-only
+# dependency is added after the expensive Julia build, so it doesn't invalidate
+# the compiled package cache. Keep it in the final .deb metadata and therefore
+# in the pacman conversion too.
+if ! dpkg-deb --field "$DEB" Depends | tr ',' '\n' | sed 's/^[[:space:]]*//' | \
+	grep -Eq '^libtbb([[:space:]()]|$)'; then
+	if grep -q '^Depends:' "$CONTROL"; then
+		sed -i 's/^Depends:[[:space:]]*/Depends: libtbb, /' "$CONTROL" || {
+			echo "could not add the libtbb runtime dependency" >&2
+			exit 7
+		}
+	else
+		printf 'Depends: libtbb\n' >> "$CONTROL"
+	fi
+fi
 
 mkdir -p "$(dirname "$OVERRIDES")"
 if [ -f "$OVERRIDES" ]; then
@@ -122,7 +144,7 @@ cat > "$PKG_PREFIX/share/julia/termux/factory-support-v1" <<EOF
 TermuxRegistry: bundled bionic JLLWrappers fallback
 Pkg: fetch General automatically when only TermuxRegistry is installed
 FFTW: $FFTW_SHA256
-oneTBB: $ONETBB_SHA256
+oneTBB: Termux libtbb package, with soname adapters for oneTBB_jll
 EOF
 
 INSTALLED_SIZE="$(du -sk "$WORK/root/data" | awk '{print $1}')"

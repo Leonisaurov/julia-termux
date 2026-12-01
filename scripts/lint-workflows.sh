@@ -19,6 +19,9 @@ fi
 
 fail=0
 TMPD="${TMPDIR:-${PREFIX:-/data/data/com.termux/files/usr}/tmp}"
+if [ ! -d "$TMPD" ] || [ ! -w "$TMPD" ]; then
+	TMPD=/tmp
+fi
 for wf in "${WORKFLOWS[@]}"; do
 	bodies="$(mktemp -d "$TMPD/julia-lint.XXXXXX")"
 	if ! python3 - "$wf" "$bodies" <<'PY'

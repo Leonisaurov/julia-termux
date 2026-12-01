@@ -150,6 +150,7 @@ jobs:
       - uses: ./.github/actions/termux-builder
         with:
           recipe: ${{ env.RECIPE }}
+          packages: libtbb
 
       # `JULIA_PRECOMPILE := 1` (packages/julia/build.sh:134) starts one julia per
       # TERMUX_PKG_MAKE_PROCESSES, so the stage this port has never reached is the
@@ -554,6 +555,58 @@ jobs:
           JULIA_PKG_OFFLINE=true "$PREFIX/bin/julia" --startup-file=no \
             "$GITHUB_WORKSPACE/scripts/probe-artifacts-bionic.jl"
 
+      - name: Probe Termux libtbb through the JLL sonames
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$TERMUX_BUILDER_ENV"
+          set +o allexport
+          adapter="$RUNNER_TEMP/onetbb-termux-adapter"
+          mkdir -p "$adapter"
+          ln -s "$PREFIX/lib/libtbb.so" "$adapter/libtbb.so.12"
+          ln -s "$PREFIX/lib/libtbbmalloc.so" "$adapter/libtbbmalloc.so.2"
+          ln -s "$PREFIX/lib/libtbbmalloc_proxy.so" "$adapter/libtbbmalloc_proxy.so.2"
+          cat > "$RUNNER_TEMP/probe-termux-libtbb.c" <<'EOF'
+          #include <dlfcn.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+
+          int main(int argc, char **argv) {
+              if (argc != 2) return 2;
+              const char *names[] = {
+                  "libtbb.so.12", "libtbbmalloc.so.2", "libtbbmalloc_proxy.so.2"
+              };
+              void *handles[3] = {0};
+              for (int i = 0; i < 3; ++i) {
+                  char path[4096];
+                  snprintf(path, sizeof(path), "%s/%s", argv[1], names[i]);
+                  handles[i] = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+                  if (!handles[i]) {
+                      fprintf(stderr, "dlopen(%s): %s\n", path, dlerror());
+                      return 1;
+                  }
+              }
+              void *(*allocate)(size_t) = dlsym(handles[1], "scalable_malloc");
+              void (*release)(void *) = dlsym(handles[1], "scalable_free");
+              if (!allocate || !release) {
+                  fprintf(stderr, "Termux libtbbmalloc lacks scalable allocation API\n");
+                  return 1;
+              }
+              void *memory = allocate(128);
+              if (!memory) return 1;
+              memset(memory, 0x5a, 128);
+              release(memory);
+              puts("Termux libtbb + JLL soname adapters: PASS");
+              return 0;
+          }
+          EOF
+          "$PREFIX/bin/clang" -O2 "$RUNNER_TEMP/probe-termux-libtbb.c" \
+            -ldl -o "$RUNNER_TEMP/probe-termux-libtbb"
+          LD_LIBRARY_PATH="$PREFIX/lib" \
+            "$RUNNER_TEMP/probe-termux-libtbb" "$adapter"
+
       # The juliac half again, this time doing the thing the port ships it for: a
       # program compiled with the supported --trim=safe, and the binary running.  It
       # runs against the .deb - what ships, cached or freshly built - and not the
@@ -727,13 +780,20 @@ jobs:
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
           grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \
             "$JULIA_DATA/artifacts/Overrides.toml"
-          test -s "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbb.so.12"
-          test -s "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc.so.2"
-          test -s "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc_proxy.so.2"
+          test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbb.so.12"
+          test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbb.so.12")" = \
+            /data/data/com.termux/files/usr/lib/libtbb.so
+          test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc.so.2"
+          test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc.so.2")" = \
+            /data/data/com.termux/files/usr/lib/libtbbmalloc.so
+          test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc_proxy.so.2"
+          test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc_proxy.so.2")" = \
+            /data/data/com.termux/files/usr/lib/libtbbmalloc_proxy.so
           grep -Fq 'oneTBB = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/onetbb-bionic"' \
             "$JULIA_DATA/artifacts/Overrides.toml"
+          dpkg-deb -f julia_*_aarch64.deb Depends | grep -Eq '(^|,)[[:space:]]*libtbb([[:space:]()]|,|$)'
           test -s "$JULIA_DATA/termux/factory-support-v1"
-          grep -Fq 'oneTBB: 2cd5da3d91cac690a05bb15cb431df80ec988c436aef91506978fa3234cbc2f0' \
+          grep -Fq 'oneTBB: Termux libtbb package, with soname adapters for oneTBB_jll' \
             "$JULIA_DATA/termux/factory-support-v1"
           mkdir -p "$RUNNER_TEMP/pacx"
           tar -xf julia-*.pkg.tar.xz -C "$RUNNER_TEMP/pacx"

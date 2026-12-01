@@ -13,6 +13,10 @@ after the cached Julia build completes:
   SHA256 `3c3e8f5081a111befb7f68d46e9aa1f8dd8168cde43d35f64bb62a4918907ec0`.
   The package writes its UUID/name override to the read-only system depot and
   stores the artifact alongside that depot.
+- `oneTBB_jll` uses Termux's prebuilt `libtbb` package. The factory adds `libtbb`
+  to the final package dependencies and ships three symlinks from the JLL's
+  expected versioned names to Termux's unversioned `libtbb.so` libraries. The
+  older separately compiled oneTBB artifact is no longer needed.
 
 The injection runs before pacman conversion so the `.deb` and `.pkg.tar.xz`
 carry identical runtime files. It does not modify the long Julia build cache.
