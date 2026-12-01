@@ -153,6 +153,11 @@ cp -a "$FACTORY_DEPOT/packages/." "$DEST/packages/"
 cp -a "$FACTORY_DEPOT/compiled/v$JULIA_MM/." "$DEST/compiled/v$JULIA_MM/"
 cp -a "$FACTORY_ENV" "$DEST/environments/"
 
+# Julia's content-addressed package trees are commonly read-only. dpkg writes
+# each file through a sibling *.dpkg-new during installation, so it needs write
+# access on every parent directory even though the cached files stay read-only.
+find "$DEST" -type d -exec chmod u+rwx {} +
+
 INSTALLED_SIZE="$(du -sk "$WORK_ROOT/data" | awk '{print $1}')"
 sed -i "s/^Installed-Size: .*/Installed-Size: $INSTALLED_SIZE/" \
 	"$WORK_ROOT/DEBIAN/control" || {
