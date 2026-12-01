@@ -29,6 +29,13 @@ done
 WORK="$(mktemp -d "$TMPBASE/precompile-patched-pkg.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
+# The CI prefix is assembled from .debs and lacks the bootstrap's libm alias.
+# Match the device paths before even starting Julia to determine the stdlib path.
+for dir in "$PREFIX/lib/julia" "$PREFIX/lib"; do
+	mkdir -p "$dir"
+	[ -e "$dir/libm.so" ] || ln -sfn /system/lib64/libm.so "$dir/libm.so"
+done
+
 JULIA_MM="$("$PREFIX/bin/julia" --startup-file=no -e 'print(VERSION.major, ".", VERSION.minor)')"
 STDLIB_VERSION="v$JULIA_MM"
 JULIA_DATA_REL="$PKG_PREFIX_REL/share/julia"
@@ -46,6 +53,11 @@ grep -Fq 'installed_uuids = map(reg -> reg.uuid, installed_registries)' \
 	echo "the factory Pkg registry patch is not present in the package" >&2
 	exit 4
 }
+grep -Fq 'has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in installed_uuids' \
+	"$STAGED_PKG/src/Registry/Registry.jl" || {
+	echo "the factory Pkg registry patch does not guard the Termux registry UUID" >&2
+	exit 4
+}
 
 # The Julia executable uses this absolute prefix at runtime. Copy only the
 # patched stdlib source into the live Termux prefix; the final package is still
@@ -55,13 +67,6 @@ mkdir -p "$LIVE_STDLIB" "$PREFIX/tmp"
 rm -rf "$LIVE_STDLIB/Pkg"
 cp -a "$STAGED_PKG" "$LIVE_STDLIB/Pkg"
 
-# The CI prefix is assembled from .debs and lacks the bootstrap's libm alias.
-# Match the device paths required by libjulia before starting Julia.
-for dir in "$PREFIX/lib/julia" "$PREFIX/lib"; do
-	mkdir -p "$dir"
-	[ -e "$dir/libm.so" ] || ln -sfn /system/lib64/libm.so "$dir/libm.so"
-done
-
 unset JULIA_COMPILED_CACHE_PATH
 
 echo "== precompiling the factory-patched Pkg stdlib (Julia $JULIA_MM)"
@@ -70,6 +75,7 @@ echo "== precompiling the factory-patched Pkg stdlib (Julia $JULIA_MM)"
 timeout --signal=TERM --kill-after=30 900 \
 	env PATH="$PREFIX/bin:$PATH" PREFIX="$PREFIX" TMPDIR="$PREFIX/tmp" \
 		JULIA_DEPOT_PATH="$PREFIX/share/julia" JULIA_PKG_OFFLINE=true \
+		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$PREFIX/bin/julia" --startup-file=no -e \
 	'using Pkg; println("factory Pkg cache built for Pkg ", Pkg.VERSION)'
@@ -84,6 +90,7 @@ echo "== checking that the cache loads without compiling"
 timeout --signal=TERM --kill-after=30 120 \
 	env PATH="$PREFIX/bin:$PATH" PREFIX="$PREFIX" TMPDIR="$PREFIX/tmp" \
 		JULIA_DEPOT_PATH="$PREFIX/share/julia" JULIA_PKG_OFFLINE=true \
+		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$PREFIX/bin/julia" --compiled-modules=existing --startup-file=no -e \
 	'using Pkg; println("factory Pkg cache load: PASS")'

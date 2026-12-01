@@ -792,7 +792,7 @@ jobs:
           grep -Fq '"1.8.2"' "$JULIA_DATA/registries/TermuxRegistry/J/JLLWrappers/Versions.toml"
           grep -Fq 'installed_uuids = map(reg -> reg.uuid, installed_registries)' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Registry/Registry.jl"
-          grep -Fq 'has_default_registry = any(reg -> reg.uuid in installed_uuids, DEFAULT_REGISTRIES)' \
+          grep -Fq 'has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in installed_uuids' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Registry/Registry.jl"
           grep -Fq 'pkg_uuid' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Operations.jl"

@@ -51,7 +51,7 @@ mkdir -p "$REGISTRY"
 cp -a "$ROOT/support/termux/TermuxRegistry/." "$REGISTRY/"
 
 REGISTRY_SOURCE="$STDLIB/Pkg/src/Registry/Registry.jl"
-if ! grep -Fq 'has_default_registry = any' "$REGISTRY_SOURCE"; then
+if ! grep -Fq 'has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in installed_uuids' "$REGISTRY_SOURCE"; then
 	patch -p1 -d "$STDLIB" --dry-run \
 		-i "$ROOT/support/termux/Pkg-Registry.jl.patch" >/dev/null
 	patch -p1 -d "$STDLIB" \

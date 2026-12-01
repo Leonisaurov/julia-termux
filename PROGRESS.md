@@ -19,6 +19,15 @@ kernel de Android; el smoke completo en teléfono y los otros 37 overrides sigue
 pendientes. La documentación histórica debajo conserva las mediciones y causas de
 los fallos de build de octubre.
 
+La iteración de fábrica r4 pasó **25 checks** en rootfs Bionic ARM64; la prueba
+first-run de FFTW/oneTBB llegó al límite de 300 s porque compilaba Pkg desde el
+teléfono/rootfs. La causa fue una caché compilada separada del smoke, más el
+patch de Pkg inyectado después del build. El workflow ahora genera esa caché en
+el runner y la empaqueta. El primer intento (`46554389614`) encontró que el
+patch impedía compilar Pkg sin red; la corrección local identifica
+TermuxRegistry por UUID y ya pasó aplicación upstream e inyección idempotente.
+Faltan el build cacheado y el smoke completo; esta revisión no está publicada.
+
 El fallback fail-closed de `Artifacts` quedó integrado en el paquete candidato:
 una entrada glibc solo se acepta en bionic cuando su hash tiene override explícito.
 El rebuild CI pasó (`46426037535`), con `Artifacts` **5/5** y `juliac`; la corrida
@@ -50,15 +59,34 @@ además de validar los otros 37 overrides y consumidores.
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
 | Candidata bionic anterior | Pre-release `julia-bionic-preview-20261130` (bootstrap manual) |
-| Candidata con defaults | `julia-bionic-factory-preview-20261130-r2` (run `46476708196`) |
+| Candidata con defaults | r4 en validación; smoke previo 25 pass / 1 timeout |
 | Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de HostPlatform |
 | Rebuild | Verde en `46426037535`; `juliac --trim=safe` pasó |
-| Publicación | `r2` con defaults corregidos publicada con cache hit en `46476708196`; `r3` con oneTBB publicada en `46510315034` |
+| Publicación | `r2` con defaults corregidos y `r3` con oneTBB publicadas; r4 no publicada |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
 | oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa; `oneTBB_jll` carga en Termux físico con r3 |
-| Smoke de r3 en rootfs Bionic/ARM64 | CI `46537364440`: 22 pass / 0 fail; se omite el tag de estrés `threads` (>2 GB RSS) |
+| Smoke rootfs Bionic/ARM64 | r3: CI `46537364440` 22/22; r4: 25 pass y timeout de 300 s en first-run FFTW/oneTBB |
 | Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
 | Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
+
+## 2026-11-30 — Empaquetar la caché de Pkg parcheado
+
+La primera prueba completa de fábrica r4 pasó 25 checks y agotó el límite de
+300 s en la comprobación fría de `FFTW + oneTBB`. Se eliminó la caché de módulos
+separada del smoke para que reutilice la caché del paquete y añadí una comprobación
+`--compiled-modules=existing` para exigir que `Pkg` arranque sin compilar en el
+teléfono. Como el patch de General cambia el stdlib después del build de Julia,
+el workflow regenera la caché de Pkg en el runner Bionic y la incluye en el `.deb`
+antes de crear el paquete pacman.
+
+El primer run de esa generación (`46554389614`) reveló una incompatibilidad real:
+el workload de precompilación de Pkg crea un registry sintético sin red, pero el
+patch anterior interpretaba cualquier registry que no fuera General como el de
+Termux e intentaba clonar General. El patch ahora compara el UUID exacto de
+TermuxRegistry: conserva la instalación automática de General para el caso real
+del teléfono y permite que el workload de Pkg use su registry de prueba offline.
+La nueva versión aún requiere un run CI cacheado y el smoke r5; no debe publicarse
+hasta que ambas comprobaciones pasen.
 
 ## 2026-11-30 — Smoke r3 en rootfs Bionic
 

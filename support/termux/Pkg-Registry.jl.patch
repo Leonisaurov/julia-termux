@@ -1,6 +1,6 @@
 --- a/Pkg/src/Registry/Registry.jl
 +++ b/Pkg/src/Registry/Registry.jl
-@@ -106,8 +106,11 @@
+@@ -106,9 +106,15 @@
  function download_default_registries(io::IO; only_if_empty::Bool = true, depots::Union{String, Vector{String}}=depots())
      # Check the specified depots for installed registries
      installed_registries = reachable_registries(; depots)
@@ -9,10 +9,13 @@
 -    if isempty(installed_registries) || !only_if_empty
 +    # Termux ships a read-only registry in Julia's bundled system depot.  That
 +    # registry only carries bionic-specific forks, so it must not suppress the
-+    # usual General registry when a user makes their first Pkg.add call.
++    # usual General registry when a user makes their first Pkg.add call.  Match
++    # its UUID specifically: Pkg's own precompile workload uses a synthetic
++    # registry, and must not try to download General while building the cache.
 +    installed_uuids = map(reg -> reg.uuid, installed_registries)
 +    has_default_registry = any(reg -> reg.uuid in installed_uuids, DEFAULT_REGISTRIES)
-+    if !only_if_empty || !has_default_registry
++    has_termux_registry = UUID("70019412-ac2a-4944-9467-8a4b5a4e6500") in installed_uuids
++    if !only_if_empty || isempty(installed_registries) || (has_termux_registry && !has_default_registry)
          # Install to the first depot in the list
          target_depot = depots1(depots)
          printpkgstyle(io, :Installing, "known registries into $(pathrepr(target_depot))")
