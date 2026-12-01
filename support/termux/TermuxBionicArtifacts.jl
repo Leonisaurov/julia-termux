@@ -53,7 +53,7 @@ function termux_bionic_install_cache!(cache::Dict{String,Any}, depot::String)
                               readdir(joinpath(depot, "compiled", compiled_version, package))), packages)
             return nothing
         end
-        rm(marker; force=true)
+        Base.rm(marker; force=true)
     end
 
     work = mktempdir(depot)
@@ -61,9 +61,9 @@ function termux_bionic_install_cache!(cache::Dict{String,Any}, depot::String)
         archive = joinpath(work, "cache.tar.gz")
         unpacked = joinpath(work, "unpacked")
         mkpath(unpacked)
-        download(cache_url, archive; verbose=true)
+        PlatformEngines.download(cache_url, archive; verbose=true)
         termux_bionic_verify_sha256(archive, cache_sha256, "package cache")
-        unpack(archive, unpacked; verbose=false)
+        PlatformEngines.unpack(archive, unpacked; verbose=false)
 
         manifest_path = joinpath(unpacked, "TermuxCache.toml")
         isfile(manifest_path) || pkgerror("Termux cache has no TermuxCache.toml manifest")
@@ -100,7 +100,7 @@ function termux_bionic_install_cache!(cache::Dict{String,Any}, depot::String)
             ); sorted=true)
         end
     finally
-        rm(work; recursive=true, force=true)
+        Base.rm(work; recursive=true, force=true)
     end
     return nothing
 end
@@ -129,7 +129,7 @@ function termux_bionic_write_override!(uuid::Base.UUID, name::String, path::Stri
         end
         mv(temporary, override_file; force=true)
     finally
-        isfile(temporary) && rm(temporary; force=true)
+        isfile(temporary) && Base.rm(temporary; force=true)
     end
 
     # Base.Artifacts memoizes Overrides.toml after its first lookup. Reload it so

@@ -21,13 +21,15 @@ la batería en un dispositivo físico. También siguen pendientes los otros 37
 overrides. Las secciones históricas conservan las mediciones y causas de los
 fallos anteriores.
 
-El piloto r7 está en el commit `7c50f17` de esta rama, pero no se publicó. El
-primer run (`46731577832`) tuvo gate ARM y cache hit; inyección y precompilación
-de FFTW/oneTBB pasaron, pero el smoke cache-only falló al cargar Pkg desde una
-copia temporal del depot. El workflow omitió bundle/publicación. El smoke ahora
-mantiene la ruta real del depot y aparta temporalmente las imágenes opcionales;
-esta corrección aún espera otra ejecución. r6 sigue siendo la candidata
-publicada; ni `julia-latest` ni sus assets cambiaron.
+El piloto r7 sigue sin publicarse. El run inicial (`46731577832`) y la repetición
+(`46736388074`) reutilizaron la caché del runtime; no recompilaron Julia. El
+segundo smoke llegó a resolver e instalar los paquetes, pero expuso colisiones
+de nombres en el helper de Pkg: `download`/`unpack` no usaban `Pkg.PlatformEngines`
+y `rm` no usaba `Base.rm`. El árbol de trabajo ya califica esas llamadas; faltan
+la siguiente ejecución ARM. `scripts/lint-workflows.sh`, `bash -n` y una prueba
+dirigida con Julia 1.12.6 en Linux ya pasaron; esa prueba descargó/descomprimió
+un sidecar local, instaló la caché y reparó un marcador inválido. r6 sigue siendo
+la candidata publicada; ni `julia-latest` ni sus assets cambiaron.
 
 La r6 publicada combina el artefacto FFTW Bionic construido para este port,
 `libtbb` de Termux con adapters para Julia y cachés precompiladas incluidas para
@@ -107,7 +109,7 @@ además de validar los otros 37 overrides y consumidores.
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
 | Candidata bionic publicada | r6; `.deb`, pacman, bundle y checksums disponibles |
-| Piloto r7 de caché bajo demanda | Commit `7c50f17`; smoke CI falló por la ruta temporal del depot; corrección pendiente de CI |
+| Piloto r7 de caché bajo demanda | Commit base `bbae39d`; helper corregido localmente y prueba dirigida Julia 1.12.6 pasa; pendiente de CI |
 | Bibliotecas nativas de r6 | FFTW Bionic construido para el port; `libtbb` de Termux con adapters |
 | Cachés precompiladas de r6 | Pkg y conjunto de fábrica FFTW/oneTBB/JLLWrappers; smoke estricto sin cachés nuevas de usuario |
 | Build y publicación r6 | Run `46598560261`, cache hit; sin reconstruir Julia desde fuentes |
@@ -136,16 +138,22 @@ prueba FFTW/oneTBB. La prueba de dispositivo también verifica el marcador y las
 imágenes del sidecar en su depot limpio. El workflow publicará el cache asset
 junto con el paquete solo cuando el smoke pase; `julia-latest` queda sin tocar.
 
-Gates locales pasados: `scripts/lint-workflows.sh`, `bash -n`, `git diff --check`,
-parseo del catálogo TOML, aplicación en seco del patch contra el commit exacto de
-Pkg y el inyector sobre un `.deb` fixture con SHA256 reales. En el run
-`46731577832`, el gate completo pasó en 2m17s, la caché de Julia tuvo hit (sin
-reconstrucción), `juliac`, inyección, Pkg y precompilación de fábrica pasaron.
-Falló `Verify Pkg downloads...` antes de completar `Pkg.add`, al intentar cargar
-la imagen de Pkg desde un depot copiado; la prueba no llegó a FFTW/oneTBB. El
-bundle y la publicación se omitieron. El smoke actualizado conserva el path real
-del depot y es el siguiente cambio por validar en CI. El teléfono físico y los
-otros 37 overrides siguen pendientes.
+Gates locales pasados antes de estos cambios: `scripts/lint-workflows.sh`,
+`bash -n`, `git diff --check`, parseo del catálogo TOML, aplicación en seco del
+patch contra el commit exacto de Pkg y el inyector sobre un `.deb` fixture con
+SHA256 reales. El gate local de receta requiere el prefijo Android absoluto y no
+está disponible en esta máquina; ambos runs lo pasaron en el runner ARM. Los dos
+runs tuvieron hit de caché, sin reconstruir Julia; pasaron `juliac`, inyección,
+Pkg parcheado y precompilación de fábrica. El primer smoke falló porque ejecutó
+Pkg desde una copia temporal del depot. El segundo mantuvo la ruta real y avanzó
+hasta instalar fuentes, pero `Verify Pkg downloads...` falló al invocar
+`download(...; verbose=true)` contra `Base.download`, y el `finally` resolvió
+`rm` a `Pkg.rm`; no llegó a probar FFTW/oneTBB. Bundle y publicación se omitieron.
+El helper ahora califica descarga/descompresión con `PlatformEngines` y limpieza
+con `Base`. Una prueba dirigida en Julia 1.12.6 sobre Linux validó descarga `file://`,
+checksum, extracción, instalación y reinstalación desde un marcador obsoleto;
+falta el nuevo smoke Bionic del workflow. El teléfono físico y los otros 37
+overrides siguen pendientes.
 
 ## 2026-12-01 — Candidata r6: dpkg rootless y smoke sobre la release pública
 

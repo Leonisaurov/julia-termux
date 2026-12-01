@@ -16,9 +16,11 @@ removed from the base package.
   Pkg's synthetic registry in its precompile workload stays offline.
 - `Pkg-BionicArtifacts.jl.patch` and `TermuxBionicArtifacts.jl` install the
   matching native artifact and Julia cache into the first user depot before
-  Pkg's automatic precompile. Both downloads are SHA256-checked. Missing or
-  incompatible cache metadata fails the `Pkg.add` operation instead of asking
-  the phone to generate the cache.
+  Pkg's automatic precompile. Both downloads are SHA256-checked; the cache
+  archive is fetched and unpacked through `Pkg.PlatformEngines`, and filesystem
+  cleanup uses `Base.rm` to avoid Pkg's `rm` API. Missing or incompatible cache
+  metadata fails the `Pkg.add` operation instead of asking the phone to generate
+  the cache.
 - The base retains Pkg, the Bionic-aware `JLLWrappers`, and `Preferences`
   sources/caches. FFTW, oneTBB, and the remaining optional JLL stack arrive on
   demand from their library and cache releases.
