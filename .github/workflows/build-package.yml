@@ -737,6 +737,48 @@ jobs:
           [ -n "$DEB" ] || { echo "no julia .deb to precompile"; exit 1; }
           bash scripts/precompile-patched-pkg.sh "$DEB"
 
+      - name: Resolve the package server for Bionic
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT=/data/data/com.termux/files/usr
+          hosts="$ROOT/etc/hosts"
+          system_hosts=/system/etc/hosts
+          mkdir -p "$(dirname "$hosts")"
+          touch "$hosts"
+          sudo mkdir -p /system/etc
+          sudo touch "$system_hosts"
+          for hostname in github.com pkg.julialang.org us-east.pkg.julialang.org \
+              storage.julialang.net raw.githubusercontent.com; do
+            mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
+            [ "${#ips[@]}" -gt 0 ] || {
+              echo "host resolver returned no IPv4 address for $hostname" >&2
+              exit 1
+            }
+            for ip in "${ips[@]}"; do
+              for file in "$hosts" "$system_hosts"; do
+                if ! awk -v ip="$ip" -v hostname="$hostname" \
+                    '$1 == ip { for (i = 2; i <= NF; i++) if ($i == hostname) found=1 } END { exit !found }' \
+                    "$file"; then
+                  if [ "$file" = "$system_hosts" ]; then
+                    printf '%s %s\n' "$ip" "$hostname" | sudo tee -a "$file" >/dev/null
+                  else
+                    printf '%s %s\n' "$ip" "$hostname" >> "$file"
+                  fi
+                fi
+              done
+            done
+          done
+
+      - name: Precompile the factory FFTW and oneTBB packages
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
+          [ -n "$DEB" ] || { echo "no julia .deb to cache factory packages"; exit 1; }
+          bash scripts/precompile-factory-packages.sh "$DEB"
+
       - name: Upload the artifact
         # always(), with a warning instead of an error when there is nothing: the
         # artifact of a *failed* run is the thing worth looking at, and twice now
@@ -801,6 +843,12 @@ jobs:
           grep -Fq 'pkg_uuid' \
             "$JULIA_DATA/stdlib/v1.12/Pkg/src/Operations.jl"
           test -n "$(find "$JULIA_DATA/compiled/v1.12/Pkg" -type f -name '*.ji' -print -quit)"
+          test -s "$JULIA_DATA/environments/termux-factory/Project.toml"
+          test -s "$JULIA_DATA/environments/termux-factory/Manifest.toml"
+          for pkg in FFTW FFTW_jll oneTBB_jll; do
+            test -d "$JULIA_DATA/packages/$pkg"
+            test -n "$(find "$JULIA_DATA/compiled/v1.12/$pkg" -type f -name '*.ji' -print -quit)"
+          done
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3.so"
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
           grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \

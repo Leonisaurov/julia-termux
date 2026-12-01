@@ -297,20 +297,20 @@ m === nothing && error("regex did not match")
 println("regex+jit ok")
 '
 if [ "$NETWORK" = 1 ]; then
-	# Use a separate empty package depot. Keep Julia's compiled cache search on the
-	# normal depot path so the patched Pkg cache shipped by the factory package is
-	# reused, while this still proves that a fresh package depot discovers
-	# TermuxRegistry, installs General, resolves the Bionic JLLWrappers fork, and
-	# loads the packaged FFTW and oneTBB artifacts.
+	# Use a separate empty package depot and the pinned factory Manifest. Pkg.add
+	# downloads package metadata and missing native artifacts without auto-precompile;
+	# strict cache loading then proves that the Julia packages came from the images
+	# shipped in the system depot, not newly generated caches in this user depot.
 	check_factory_fftw() {
 		local name=factory_fftw_onetbb log="$WORK/out.factory_fftw_onetbb.log" rc
+		local project="$WORK/factory-project"
 		mkdir -p "$WORK/factory-depot"
 		check_factory_pkg_cache() {
 			local cache_name=factory_pkg_cache cache_log="$WORK/out.factory_pkg_cache.log" cache_rc
 			run_limited "${TIMEOUT:-900}" env \
 				JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
 				JULIA_PKG_OFFLINE=true \
-				julia --compiled-modules=existing --startup=no -e '
+				julia --compiled-modules=strict --pkgimages=existing --startup=no -e '
 using Pkg
 println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
 			' >"$cache_log" 2>&1
@@ -325,23 +325,44 @@ println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
 			fi
 		}
 		check_factory_pkg_cache
+		mkdir -p "$project"
+		cp "$PREFIX/share/julia/environments/termux-factory/Project.toml" "$project/"
+		cp "$PREFIX/share/julia/environments/termux-factory/Manifest.toml" "$project/"
 		run_limited "${TIMEOUT:-900}" env \
 			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
-			julia --startup=no -e '
-using Pkg, Test
-Pkg.activate(mktempdir())
-Pkg.add(["FFTW", "oneTBB_jll"])
-wrappers = Pkg.dependencies()[Base.UUID("692b3bcd-3c85-4b1f-b108-f13ce0eb3210")]
-@test wrappers.version == v"1.8.2"
-using FFTW, oneTBB_jll
-@test oneTBB_jll.libtbb != C_NULL
-@test oneTBB_jll.libtbbmalloc != C_NULL
-@test oneTBB_jll.libtbbmalloc_proxy != C_NULL
-x = ComplexF64[1, 2, 3, 4]
-@test ifft(fft(x)) ≈ x
-println("FFTW + oneTBB first-run install: PASS")
+			JULIA_PKG_PRECOMPILE_AUTO=0 TERMUX_FACTORY_PROJECT="$project" \
+			julia --compiled-modules=strict --pkgimages=existing --startup=no -e '
+using Pkg
+Pkg.activate(ENV["TERMUX_FACTORY_PROJECT"])
+Pkg.add([
+    Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
+    Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
+])
+Pkg.instantiate()
+println("FFTW/oneTBB package and artifact download: PASS")
 ' >"$log" 2>&1
 		rc=$?
+		if [ "$rc" -eq 0 ]; then
+			run_limited "${TIMEOUT:-900}" env \
+				JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
+				julia --compiled-modules=strict --pkgimages=existing --startup=no \
+					--project="$project" -e '
+using FFTW, oneTBB_jll
+@assert oneTBB_jll.libtbb != C_NULL
+@assert oneTBB_jll.libtbbmalloc != C_NULL
+@assert oneTBB_jll.libtbbmalloc_proxy != C_NULL
+x = ComplexF64[1, 2, 3, 4]
+@assert ifft(fft(x)) ≈ x
+println("FFTW + oneTBB precompiled first-run: PASS")
+' >>"$log" 2>&1
+			rc=$?
+		fi
+		if [ "$rc" -eq 0 ] && \
+			find "$WORK/factory-depot/compiled" -type f \( -name '*.ji' -o -name '*.so' \) \
+				-print -quit 2>/dev/null | grep -q .; then
+			printf 'FAIL  %s created compiled files in the fresh user depot\n' "$name"
+			rc=1
+		fi
 		if [ "$rc" -eq 0 ]; then
 			printf 'PASS  %s\n' "$name"
 			pass=$((pass + 1))
@@ -350,7 +371,7 @@ println("FFTW + oneTBB first-run install: PASS")
 			printf '        --- log start ---\n'
 			sed -n '1,8{s|^|        |;p;}' "$log"
 			printf '        --- log end ---\n'
-			tail -40 "$log" | sed 's|^|        |'
+			tail -60 "$log" | sed 's|^|        |'
 			fail=$((fail + 1))
 		fi
 	}
