@@ -257,6 +257,7 @@ jobs:
           TCR_RSS_LIMIT_MB: 2560
           TCR_MIN_RAM_MB: 512
           TCR_NICE: 19
+          SMOKE_HOST_STAT: /usr/bin/stat
           SMOKE_KEEP: 1
         run: |
           set -euo pipefail
