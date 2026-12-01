@@ -275,6 +275,41 @@ jobs:
             "$RUNNER_TEMP/julia-smoke-release/julia-termux-aarch64.tar.gz" \
             --network --runtests
 
+      - name: Run the strict factory library acceptance project
+        shell: bash
+        env:
+          TCR_JOBS: 1
+          TCR_RSS_LIMIT_MB: 2560
+          TCR_MIN_RAM_MB: 512
+          TCR_NICE: 19
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          workdirs=("$PREFIX"/tmp/julia-smoke.*)
+          [ -d "${workdirs[0]}" ] || { echo "device-smoke workdir not found" >&2; exit 1; }
+          work="${workdirs[0]}"
+          project="$work/factory-project"
+          test -s "$project/Project.toml"
+          empty="$work/factory-libraries-empty"
+          mkdir -p "$empty"
+          export JULIA_DEPOT_PATH="$empty:$work/factory-depot:$PREFIX/share/julia"
+          export JULIA_PKG_OFFLINE=true JULIA_PKG_PRECOMPILE_AUTO=0
+          export JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+          export TMPDIR="$work"
+          timeout 900 bash scripts/tcr -n "$TCR_NICE" -j "$TCR_JOBS" \
+            -m "$TCR_RSS_LIMIT_MB" -r "$TCR_MIN_RAM_MB" -- \
+            julia --startup=no --project="$project" \
+              --compiled-modules=strict --pkgimages=existing \
+              smoke/factory-libraries/acceptance.jl
+          if find "$empty/compiled" -type f \
+              \( -name '*.ji' -o -name '*.so' \) -print -quit 2>/dev/null | grep -q .; then
+            echo "FAIL: acceptance run generated compiled package images in the fresh depot" >&2
+            exit 1
+          fi
+          echo "PASS: no compiled package images were generated in the fresh depot"
+
       - name: Upload cold-start Julia logs
         if: always()
         uses: actions/upload-artifact@v4
