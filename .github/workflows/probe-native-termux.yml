@@ -12,11 +12,17 @@ on:
       release_tag:
         description: "Pre-release tag containing the factory bundle to smoke"
         type: string
-        required: true
+        required: false
         default: julia-bionic-factory-preview-20261201-r4
+      build_run_id:
+        description: "Build workflow run ID with an uploaded julia-termux-bundle artifact"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   rootfs:
@@ -203,6 +209,7 @@ jobs:
             ls-remote https://github.com/JuliaRegistries/General.git HEAD
 
       - name: Download and verify the selected bundle
+        if: ${{ inputs.build_run_id == '' }}
         shell: bash
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -216,6 +223,26 @@ jobs:
             curl --fail --silent --show-error --location --retry 3 \
               "$base/$name" -o "$dir/$name" || exit $?
           done
+          (cd "$dir" && sha256sum -c SHA256SUMS.txt)
+
+      - name: Download a bundle from a prior build run
+        if: ${{ inputs.build_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: julia-termux-bundle
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/julia-smoke-release
+
+      - name: Verify the selected build bundle
+        if: ${{ inputs.build_run_id != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/julia-smoke-release"
+          test -s "$dir/julia-termux-aarch64.tar.gz"
+          test -s "$dir/julia_1.12.6_aarch64.deb"
+          test -s "$dir/julia-1.12.6-0-aarch64.pkg.tar.xz"
           (cd "$dir" && sha256sum -c SHA256SUMS.txt)
 
       - name: Run package smoke and Julia test subsets
