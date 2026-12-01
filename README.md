@@ -156,15 +156,21 @@ set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bio
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
+pkg update
 apt install ./julia_1.12.6_aarch64.deb
 julia --version
 julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform())'
 ```
 
 Usa `apt install` para que apt instale las dependencias declaradas, incluido
-`libtbb`. Si ya ejecutaste `dpkg -i` y dejó Julia sin configurar por esa
-dependencia, termina la instalación con `apt install -f`. En Termux basado en
-pacman, descarga el paquete y comprueba su hash antes de instalarlo:
+`libtbb`. Si apt dice que dependencias como `7zip`, `libgit2`, `libopenblas`,
+`suitesparse` o `libtbb` no son instalables, revisa el mirror de Termux: esos
+paquetes están en el repositorio `main` actual. Ejecuta `termux-change-repo`,
+selecciona un mirror de **Main repository**, y después `pkg update` y `pkg upgrade`.
+Las repos `science` y `game` antiguos se fusionaron en `main`. Si ya ejecutaste
+`dpkg -i` y dejó Julia sin configurar, vuelve a ejecutar `apt install` con el
+archivo local después de reparar el repositorio. En Termux basado en pacman,
+descarga el paquete y comprueba su hash antes de instalarlo:
 
 ```fish
 curl -fL "$BASE/julia-1.12.6-0-aarch64.pkg.tar.xz" -o julia-1.12.6-0-aarch64.pkg.tar.xz
