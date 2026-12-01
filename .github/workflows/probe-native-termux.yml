@@ -218,11 +218,16 @@ jobs:
           dir="$RUNNER_TEMP/julia-smoke-release"
           mkdir -p "$dir"
           base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
-          for name in julia-termux-aarch64.tar.gz julia_1.12.6_aarch64.deb \
-              julia-1.12.6-0-aarch64.pkg.tar.xz SHA256SUMS.txt; do
+          curl --fail --silent --show-error --location --retry 3 \
+            "$base/SHA256SUMS.txt" -o "$dir/SHA256SUMS.txt"
+          while read -r _ name; do
+            [ -n "$name" ] || continue
+            case "$name" in
+              */*) echo "invalid asset path in SHA256SUMS.txt: $name" >&2; exit 1 ;;
+            esac
             curl --fail --silent --show-error --location --retry 3 \
               "$base/$name" -o "$dir/$name" || exit $?
-          done
+          done < "$dir/SHA256SUMS.txt"
           (cd "$dir" && sha256sum -c SHA256SUMS.txt)
 
       - name: Download a bundle from a prior build run
