@@ -75,7 +75,7 @@ echo "== precompiling the factory-patched Pkg stdlib (Julia $JULIA_MM)"
 timeout --signal=TERM --kill-after=30 900 \
 	env PATH="$PREFIX/bin:$PATH" PREFIX="$PREFIX" TMPDIR="$PREFIX/tmp" \
 		JULIA_DEPOT_PATH="$PREFIX/share/julia" JULIA_PKG_OFFLINE=true \
-		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$PREFIX/bin/julia" --startup-file=no -e \
 	'using Pkg; println("factory Pkg cache built for Pkg ", Pkg.VERSION)'
@@ -90,7 +90,7 @@ echo "== checking that the cache loads without compiling"
 timeout --signal=TERM --kill-after=30 120 \
 	env PATH="$PREFIX/bin:$PATH" PREFIX="$PREFIX" TMPDIR="$PREFIX/tmp" \
 		JULIA_DEPOT_PATH="$PREFIX/share/julia" JULIA_PKG_OFFLINE=true \
-		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$PREFIX/bin/julia" --compiled-modules=existing --startup-file=no -e \
 	'using Pkg; println("factory Pkg cache load: PASS")'

@@ -310,6 +310,7 @@ if [ "$NETWORK" = 1 ]; then
 			run_limited "${TIMEOUT:-900}" env \
 				JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
 				JULIA_PKG_OFFLINE=true \
+				JULIA_CPU_TARGET=generic \
 				julia --compiled-modules=strict --pkgimages=existing --startup=no -e '
 using Pkg
 println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
@@ -331,6 +332,7 @@ println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
 		run_limited "${TIMEOUT:-900}" env \
 			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
 			JULIA_PKG_PRECOMPILE_AUTO=0 TERMUX_FACTORY_PROJECT="$project" \
+			JULIA_CPU_TARGET=generic \
 			julia --compiled-modules=strict --pkgimages=existing --startup=no -e '
 using Pkg
 Pkg.activate(ENV["TERMUX_FACTORY_PROJECT"])
@@ -345,6 +347,7 @@ println("FFTW/oneTBB package and artifact download: PASS")
 		if [ "$rc" -eq 0 ]; then
 			run_limited "${TIMEOUT:-900}" env \
 				JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
+				JULIA_CPU_TARGET=generic \
 				julia --compiled-modules=strict --pkgimages=existing --startup=no \
 					--project="$project" -e '
 using FFTW, oneTBB_jll

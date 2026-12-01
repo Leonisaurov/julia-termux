@@ -57,7 +57,8 @@ println("temporary General registry: PASS")
 echo "== precompile pinned FFTW and oneTBB Julia packages in the system depot"
 timeout --signal=TERM --kill-after=30 900 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT" \
-		JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+		JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic \
+		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --startup-file=no -e '
 using Pkg
@@ -74,7 +75,7 @@ println("factory Julia packages precompiled: PASS")
 echo "== require existing package caches in the factory environment"
 timeout --signal=TERM --kill-after=30 180 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT" \
-		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --compiled-modules=strict --pkgimages=existing \
 		--startup-file=no --project="$FACTORY_ENV" -e '
