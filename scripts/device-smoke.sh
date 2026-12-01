@@ -339,8 +339,11 @@ Pkg.activate(ENV["TERMUX_FACTORY_PROJECT"])
 Pkg.add([
     Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
     Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
+    Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
 ])
 Pkg.instantiate()
+wrappers = only(filter(pkg -> pkg.name == "JLLWrappers", values(Pkg.dependencies())))
+@assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
 println("FFTW/oneTBB package and artifact download: PASS")
 ' >"$log" 2>&1
 		rc=$?

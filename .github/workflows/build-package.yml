@@ -845,7 +845,7 @@ jobs:
           test -n "$(find "$JULIA_DATA/compiled/v1.12/Pkg" -type f -name '*.ji' -print -quit)"
           test -s "$JULIA_DATA/environments/termux-factory/Project.toml"
           test -s "$JULIA_DATA/environments/termux-factory/Manifest.toml"
-          for pkg in FFTW FFTW_jll oneTBB_jll; do
+          for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers; do
             test -d "$JULIA_DATA/packages/$pkg"
             test -n "$(find "$JULIA_DATA/compiled/v1.12/$pkg" -type f -name '*.ji' -print -quit)"
           done

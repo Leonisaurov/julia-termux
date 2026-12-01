@@ -70,10 +70,16 @@ timeout --signal=TERM --kill-after=30 900 \
 using Pkg
 factory_env = joinpath(DEPOT_PATH[1], "environments", "termux-factory")
 Pkg.activate(factory_env)
+Pkg.Registry.status()
 Pkg.add([
     Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
     Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
+    # General version 1.8.0 does not define JLL products on Bionic. Pin the
+    # Bionic-aware TermuxRegistry fork into the shipped cache environment.
+    Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
 ])
+wrappers = only(filter(pkg -> pkg.name == "JLLWrappers", values(Pkg.dependencies())))
+@assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
 Pkg.precompile()
 println("factory Julia packages precompiled: PASS")
 '
@@ -95,7 +101,7 @@ x = ComplexF64[1, 2, 3, 4]
 println("factory FFTW/oneTBB existing caches: PASS")
 '
 
-for pkg in FFTW FFTW_jll oneTBB_jll; do
+for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers; do
 	cache_dir="$FACTORY_DEPOT/compiled/v$JULIA_MM/$pkg"
 	[ -d "$cache_dir" ] && find "$cache_dir" -type f -name '*.ji' -print -quit | grep -q . || {
 		echo "missing precompiled cache for $pkg under $cache_dir" >&2
