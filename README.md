@@ -37,36 +37,31 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
 
 La release estable `julia-latest` sigue intacta. La candidata para Termux con
 `HostPlatform().tags["libc"] == "bionic"` es la pre-release
-[`julia-bionic-factory-preview-20261201-r6`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r6).
-Combina el artefacto FFTW Bionic construido para este port, `libtbb` de Termux
-con adapters para Julia y cachés precompiladas de Pkg y del conjunto de fábrica
-FFTW/oneTBB/JLLWrappers.
-Así aprovecha las bibliotecas disponibles en Termux y evita la precompilación
-fría de ese conjunto al instalarlo. No se puede prometer que cualquier paquete
-Julia vaya a estar precompilado: paquetes fuera de ese conjunto pueden necesitar
-precompilarse en el teléfono, y Julia sigue compilando métodos durante la ejecución.
+[`julia-bionic-factory-preview-20261201-r7`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r7).
+Combina descargas de los artefactos nativos FFTW y oneTBB para Bionic con un
+sidecar de imágenes Julia `.ji`/`.so` precompiladas para FFTW, oneTBB y sus
+dependencias. La primera vez que añadas FFTW/oneTBB con `Pkg.add`, Pkg descargará
+ambos componentes con checksums fijados; la caché estricta hace que falle si falta una
+imagen en vez de compilarla en el teléfono. Paquetes fuera de este conjunto aún
+pueden requerir precompilación, y Julia compila métodos durante la ejecución.
 
-El build y la publicación de r6 reutilizaron la caché del runtime; no reconstruyeron
-Julia desde fuentes ([run `46598560261`](https://github.com/Leonisaurov/julia-termux/actions/runs/46598560261)).
-CI descargó los assets de la release pública, verificó sus hashes e instaló el
-`.deb` con `apt` en un rootfs Bionic ARM64. Pasó **27/27 checks** ([smoke
-`46600908537`](https://github.com/Leonisaurov/julia-termux/actions/runs/46600908537)),
-incluidos `factory_pkg_cache`, `factory_fftw_onetbb`, `Pkg.add`, `juliac --trim=safe`
-y los tags Julia `ccall`, `llvmcall`, `regex` y `sysinfo`. El arreglo r6 también
-hace que los archivos de caché del paquete puedan sincronizarse durante la
-instalación rootless con `dpkg`. El stress `threads` de alto RSS se omite por
-defecto. El rootfs de CI no sustituye una prueba en un teléfono: falta instalar
-r6 en Android físico y validar los otros 37 overrides y consumidores.
+El run de publicación r7 (`46739469834`) reutilizó la caché del runtime y omitió
+el build de Julia. El gate ARM, `Pkg.add` en un depot limpio con imágenes
+estrictas, la FFT y oneTBB, el empaquetado y la publicación pasaron. La
+aceptación de assets r6 pasó **27/27 checks** en rootfs Bionic ARM64
+(`46600908537`); el rootfs de CI no sustituye una prueba en un teléfono. Falta
+instalar r7 en Android físico y validar los otros 37 overrides y consumidores.
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; smoke histórico 21/21 |
-| Candidata bionic publicada | `julia-bionic-factory-preview-20261201-r6`; `.deb`, pacman, bundle y checksums |
-| Bibliotecas nativas | FFTW Bionic construido para el port; `libtbb` de Termux con adapters |
-| Cachés precompiladas | Pkg y el conjunto fijado FFTW/oneTBB/JLLWrappers; carga estricta sin caché de usuario |
+| Candidata bionic publicada | `julia-bionic-factory-preview-20261201-r7`; `.deb`, pacman, bundle, sidecar y checksums |
+| Bibliotecas nativas | Artefactos FFTW y oneTBB Bionic descargados por Pkg con SHA256 fijado |
+| Cachés precompiladas | Sidecar Julia 1.12.6/aarch64/generic; carga estricta desde depot limpio |
 | Publicación r6 | Run `46598560261`, con cache hit y sin recompilar el runtime |
+| Publicación r7 | Run `46739469834`: hit de caché, smoke y bundle pasaron |
 | Smoke sobre assets públicos | Run `46600908537`: 27 pass / 0 fail; se omite `threads` por RSS |
-| Termux físico | First-run FFTW/oneTBB confirmado históricamente con r3; falta validar r6 |
+| Termux físico | First-run FFTW/oneTBB confirmado históricamente con r3; falta validar r7 |
 | Otros overrides | 37 consumidores pendientes de validación |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
@@ -142,17 +137,17 @@ directorio que el loader no mira. El detalle con marcas de tiempo está en
 El rebuild nativo tardó 66 min en el runner y el workflow completo 75 min; con
 cache hit, la corrida de publicación tardó 12 min. Un teléfono de 11 GB no
 alcanza para compilar Julia desde fuentes. El paquete lleva Julia, sus bibliotecas
-nativas y las cachés de las stdlibs construidas en CI. r6 añade cachés precompiladas
-para Pkg y el conjunto de fábrica FFTW/oneTBB/JLLWrappers; otras dependencias
-Julia que se añadan después todavía pueden necesitar precompilarse.
+nativas y las cachés de las stdlibs construidas en CI. r7 descarga los artefactos
+nativos FFTW/oneTBB y las imágenes Julia precompiladas del conjunto fijado; otras
+dependencias Julia que se añadan después todavía pueden necesitar precompilarse.
 
 ## Descargar e instalar la candidata bionic
 
 En el shell predeterminado de Termux (fish), descarga el `.deb` y sus checksums desde la
-[pre-release r6](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r6):
+[pre-release r7](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r7):
 
 ```fish
-set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261201-r6
+set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261201-r7
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
@@ -162,10 +157,12 @@ julia --version
 julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform())'
 ```
 
-Usa `apt install` para que apt instale las dependencias declaradas, incluido
-`libtbb`. Si apt dice que dependencias como `7zip`, `libgit2`, `libopenblas`,
-`suitesparse` o `libtbb` no son instalables, revisa el mirror de Termux: esos
-paquetes están en el repositorio `main` actual. Ejecuta `termux-change-repo`,
+Usa `apt install` para que apt instale las dependencias declaradas. r7 ya no
+requiere el paquete Termux `libtbb`: Pkg descarga el artefacto Bionic fijado
+cuando se instala `oneTBB_jll`. Si apt dice que dependencias como `7zip`,
+`libgit2`, `libopenblas` o `suitesparse` no son instalables, revisa el mirror de
+Termux: esos paquetes están en el repositorio `main` actual. Ejecuta
+`termux-change-repo`,
 selecciona un mirror de **Main repository**, y después `pkg update` y `pkg upgrade`.
 Las repos `science` y `game` antiguos se fusionaron en `main`. Si ya ejecutaste
 `dpkg -i` y dejó Julia sin configurar, vuelve a ejecutar `apt install` con el
@@ -178,42 +175,47 @@ grep '  julia-1.12.6-0-aarch64.pkg.tar.xz$' SHA256SUMS.txt | sha256sum -c -
 pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz
 ```
 
-La candidata r6 incluye el bootstrap, el artefacto FFTW Bionic, `libtbb` de Termux
-y las cachés precompiladas de Julia. Para probar la FFT nativa sin ejecutar `Pkg.add`
-ni precompilar paquetes Julia, usa este smoke. La opción
-`--compiled-modules=existing` exige que Pkg use la caché incluida:
+### Probar `Pkg.add` sin precompilar en el teléfono
+
+Este smoke crea un depot de usuario vacío. Pkg descarga los paquetes, los
+artefactos nativos Bionic y el sidecar precompilado de la pre-release. Las flags
+`--compiled-modules=strict --pkgimages=existing` impiden generar imágenes nuevas:
+si falta una caché, el comando falla. Julia aún puede compilar métodos durante
+la ejecución; la prueba evita precompilar los paquetes al instalarlos.
 
 ```fish
-env JULIA_DEPOT_PATH="$PREFIX/share/julia" julia --startup-file=no --compiled-modules=existing -e '
-using Pkg, Libdl, LinearAlgebra
+set WORK (mktemp -d "$PREFIX/tmp/julia-factory-smoke.XXXXXX")
+mkdir -p "$WORK/depot" "$WORK/project"
+env JULIA_DEPOT_PATH="$WORK/depot:$PREFIX/share/julia" \
+    JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic \
+    JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    julia --startup-file=no --compiled-modules=strict --pkgimages=existing \
+    --project="$WORK/project" -e '
+using Pkg
 @assert Base.BinaryPlatforms.HostPlatform().tags["libc"] == "bionic"
+Pkg.add([
+    Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
+    Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
+    Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
+])
+using FFTW, oneTBB_jll, LinearAlgebra
 @assert [1.0 2.0; 3.0 4.0]^2 == [7.0 10.0; 15.0 22.0]
-
-prefix = ENV["PREFIX"]
-fftw = Libdl.dlopen(joinpath(prefix, "share/julia/termux/artifacts/fftw-bionic/lib/libfftw3.so"))
-@assert ccall(Libdl.dlsym(fftw, :fftw_init_threads), Cint, ()) == 1
-plan_fn = Libdl.dlsym(fftw, :fftw_plan_dft_1d)
-execute_fn = Libdl.dlsym(fftw, :fftw_execute_dft)
-destroy_fn = Libdl.dlsym(fftw, :fftw_destroy_plan)
-input = ComplexF64[1, 2, 3, 4]
-spectrum, restored = similar(input), similar(input)
-forward = ccall(plan_fn, Ptr{Cvoid}, (Cint, Ptr{ComplexF64}, Ptr{ComplexF64}, Cint, Cuint), 4, input, spectrum, -1, Cuint(64))
-@assert forward != C_NULL
-ccall(execute_fn, Cvoid, (Ptr{Cvoid}, Ptr{ComplexF64}, Ptr{ComplexF64}), forward, input, spectrum)
-ccall(destroy_fn, Cvoid, (Ptr{Cvoid},), forward)
-backward = ccall(plan_fn, Ptr{Cvoid}, (Cint, Ptr{ComplexF64}, Ptr{ComplexF64}, Cint, Cuint), 4, spectrum, restored, 1, Cuint(64))
-@assert backward != C_NULL
-ccall(execute_fn, Cvoid, (Ptr{Cvoid}, Ptr{ComplexF64}, Ptr{ComplexF64}), backward, spectrum, restored)
-ccall(destroy_fn, Cvoid, (Ptr{Cvoid},), backward)
-restored ./= 4
-@assert isapprox(input, restored; atol=1e-12)
-
-tbb = [Libdl.dlopen(joinpath(prefix, "lib", name)) for name in ("libtbb.so", "libtbbmalloc.so", "libtbbmalloc_proxy.so")]
-@assert length(tbb) == 3
-println("Pkg cache + BLAS: PASS")
-println("FFTW native round-trip: PASS")
-println("oneTBB native libraries: PASS")
+x = ComplexF64[1, 2, 3, 4]
+@assert ifft(fft(x)) ≈ x
+@assert oneTBB_jll.libtbb != C_NULL
+@assert oneTBB_jll.libtbbmalloc != C_NULL
+@assert oneTBB_jll.libtbbmalloc_proxy != C_NULL
+depot = first(DEPOT_PATH)
+has_ext(path, ext) = any(endswith(file, ext) for (_, _, files) in walkdir(path) for file in files)
+for package in ("FFTW", "FFTW_jll", "oneTBB_jll")
+    cache = joinpath(depot, "compiled", "v1.12", package)
+    @assert has_ext(cache, ".ji") && has_ext(cache, ".so")
+end
+markers = joinpath(depot, "termux", "cache")
+@assert any(endswith(file, ".installed") for file in readdir(markers))
+println("Pkg.add + FFTW/oneTBB cache-only first-run: PASS")
 '
+rm -rf "$WORK"
 ```
 
 Para una aceptación más completa, el proyecto
@@ -222,13 +224,12 @@ precisiones y dimensiones, una operación BLAS y la API de asignación escalable
 de oneTBB. Se ejecuta con cachés estrictas y verifica que no se escriban imágenes
 compiladas nuevas en el depot temporal.
 
-Este smoke solo carga stdlibs ya precompiladas y bibliotecas nativas; no descarga
-paquetes ni usa `~/.julia`. Para probar además el `Pkg.add` frío de FFTW/oneTBB,
-la CI pasó el first-run de r6. También puedes ejecutar la batería acotada del
-repositorio con `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
-de RSS por defecto. CI ejecuta `--network --runtests` sobre un rootfs Bionic; allí
+La CI ya pasó este first-run de r7 en un rootfs Bionic ARM64; falta repetirlo en
+un teléfono Android. También puedes ejecutar la batería acotada del repositorio
+con `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y
+1.5 GB de RSS por defecto. CI ejecuta `--network --runtests` sobre un rootfs Bionic; allí
 el límite de la precompilación fría se eleva a 2.5 GB. El first-run FFTW/oneTBB
-fue confirmado en el teléfono con r3. El smoke completo de r6 en Android físico
+fue confirmado en el teléfono con r3. El smoke completo de r7 en Android físico
 y los otros 37 overrides siguen pendientes.
 
 ## Cómo instalar la release estable actual
@@ -237,7 +238,7 @@ y los otros 37 overrides siguen pendientes.
 
 ```bash
 sha256sum -c SHA256SUMS.txt
-dpkg -i julia_*_aarch64.deb          # Termux basado en apt
+apt install ./julia_*_aarch64.deb    # Termux basado en apt (resuelve dependencias)
 pacman -U julia-*.pkg.tar.xz         # Termux basado en pacman (repo: repo.json)
 ```
 

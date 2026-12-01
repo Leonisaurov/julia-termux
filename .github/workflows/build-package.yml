@@ -896,15 +896,21 @@ jobs:
           Built by run $RUN_ID at $COMMIT, in termux-packages' own on-device mode on an
           arm64 runner.
 
-          Install the format your Termux uses:
+          Install the format your Termux uses and verify its checksum first:
 
-              dpkg -i julia_*_aarch64.deb        # apt-based Termux
-              pacman -U julia-*.pkg.tar.xz       # pacman-based Termux
+          apt-based Termux:
 
-          Check the bytes first: sha256sum -c SHA256SUMS.txt.
+              grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
+              pkg update
+              apt install ./julia_1.12.6_aarch64.deb
 
-          A green run here means the artifact was built and inspected, not that it works
-          on a phone: run scripts/device-smoke.sh on the device for that.
+          pacman-based Termux:
+
+              grep '  julia-1.12.6-0-aarch64.pkg.tar.xz$' SHA256SUMS.txt | sha256sum -c -
+              pacman -U julia-1.12.6-0-aarch64.pkg.tar.xz
+
+          The cache-only FFTW/oneTBB Pkg.add smoke passed in a Bionic ARM64 rootfs.
+          Repeat scripts/device-smoke.sh on an Android phone for physical-device validation.
           EOF
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "release $RELEASE_TAG already exists; choose a new release_tag" >&2
