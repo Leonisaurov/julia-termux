@@ -152,7 +152,7 @@ curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
 pkg update
-apt install ./julia_1.12.6_aarch64.deb
+apt install --reinstall ./julia_1.12.6_aarch64.deb
 julia --version
 julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform())'
 ```

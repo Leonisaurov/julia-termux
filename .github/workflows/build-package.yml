@@ -902,7 +902,7 @@ jobs:
 
               grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
               pkg update
-              apt install ./julia_1.12.6_aarch64.deb
+              apt install --reinstall ./julia_1.12.6_aarch64.deb
 
           pacman-based Termux:
 
