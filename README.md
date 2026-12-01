@@ -158,15 +158,15 @@ set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bio
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
-dpkg -i ./julia_1.12.6_aarch64.deb
+apt install ./julia_1.12.6_aarch64.deb
 julia --version
 julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform())'
 ```
 
-`dpkg -i` reinstala el mismo número de versión sobre el paquete que ya tengas.
-Para una instalación nueva con dependencias aún no instaladas, usa
-`apt install ./julia_1.12.6_aarch64.deb`. En Termux basado en pacman, descarga
-el paquete y comprueba su hash antes de instalarlo:
+Usa `apt install` para que apt instale las dependencias declaradas, incluido
+`libtbb`. Si ya ejecutaste `dpkg -i` y dejó Julia sin configurar por esa
+dependencia, termina la instalación con `apt install -f`. En Termux basado en
+pacman, descarga el paquete y comprueba su hash antes de instalarlo:
 
 ```fish
 curl -fL "$BASE/julia-1.12.6-0-aarch64.pkg.tar.xz" -o julia-1.12.6-0-aarch64.pkg.tar.xz
@@ -174,18 +174,46 @@ grep '  julia-1.12.6-0-aarch64.pkg.tar.xz$' SHA256SUMS.txt | sha256sum -c -
 pacman -U --overwrite '*' ./julia-1.12.6-0-aarch64.pkg.tar.xz
 ```
 
-La candidata r5 incluye el bootstrap, FFTW y oneTBB. Para comprobar desde un
-depot de usuario vacío que ambos JLLs cargan y que FFTW calcula, usa el comando
-que el smoke de CI ejecuta:
+La candidata r5 incluye el bootstrap, FFTW y oneTBB. Para probar la FFT nativa
+sin ejecutar `Pkg.add` ni precompilar paquetes Julia, usa este smoke. La opción
+`--compiled-modules=existing` exige que Pkg use la caché incluida:
 
 ```fish
-set TEST_DEPOT (mktemp -d)
-env JULIA_DEPOT_PATH="$TEST_DEPOT:$PREFIX/share/julia" JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 julia --startup-file=no -e 'using Pkg, Test; Pkg.activate(mktempdir()); Pkg.add(["FFTW", "oneTBB_jll"]); using FFTW, oneTBB_jll; @test oneTBB_jll.libtbb != C_NULL; @test oneTBB_jll.libtbbmalloc != C_NULL; @test oneTBB_jll.libtbbmalloc_proxy != C_NULL; x = ComplexF64[1,2,3,4]; @test ifft(fft(x)) ≈ x; println("FFTW + oneTBB first-run: PASS")'
+env JULIA_DEPOT_PATH="$PREFIX/share/julia" julia --startup-file=no --compiled-modules=existing -e '
+using Pkg, Libdl, LinearAlgebra
+@assert Base.BinaryPlatforms.HostPlatform().tags["libc"] == "bionic"
+@assert [1.0 2.0; 3.0 4.0]^2 == [7.0 10.0; 15.0 22.0]
+
+prefix = ENV["PREFIX"]
+fftw = Libdl.dlopen(joinpath(prefix, "share/julia/termux/artifacts/fftw-bionic/lib/libfftw3.so"))
+@assert ccall(Libdl.dlsym(fftw, :fftw_init_threads), Cint, ()) == 1
+plan_fn = Libdl.dlsym(fftw, :fftw_plan_dft_1d)
+execute_fn = Libdl.dlsym(fftw, :fftw_execute_dft)
+destroy_fn = Libdl.dlsym(fftw, :fftw_destroy_plan)
+input = ComplexF64[1, 2, 3, 4]
+spectrum, restored = similar(input), similar(input)
+forward = ccall(plan_fn, Ptr{Cvoid}, (Cint, Ptr{ComplexF64}, Ptr{ComplexF64}, Cint, Cuint), 4, input, spectrum, -1, Cuint(64))
+@assert forward != C_NULL
+ccall(execute_fn, Cvoid, (Ptr{Cvoid}, Ptr{ComplexF64}, Ptr{ComplexF64}), forward, input, spectrum)
+ccall(destroy_fn, Cvoid, (Ptr{Cvoid},), forward)
+backward = ccall(plan_fn, Ptr{Cvoid}, (Cint, Ptr{ComplexF64}, Ptr{ComplexF64}, Cint, Cuint), 4, spectrum, restored, 1, Cuint(64))
+@assert backward != C_NULL
+ccall(execute_fn, Cvoid, (Ptr{Cvoid}, Ptr{ComplexF64}, Ptr{ComplexF64}), backward, spectrum, restored)
+ccall(destroy_fn, Cvoid, (Ptr{Cvoid},), backward)
+restored ./= 4
+@assert isapprox(input, restored; atol=1e-12)
+
+tbb = [Libdl.dlopen(joinpath(prefix, "lib", name)) for name in ("libtbb.so", "libtbbmalloc.so", "libtbbmalloc_proxy.so")]
+@assert length(tbb) == 3
+println("Pkg cache + BLAS: PASS")
+println("FFTW native round-trip: PASS")
+println("oneTBB native libraries: PASS")
+'
 ```
 
-El comando solo añade el depot vacío y el depot de sistema del paquete; no usa
-`~/.julia`. En CI, el first-run de r5 pasó junto con el arranque de Pkg desde la
-caché enviada dentro del paquete. También puedes ejecutar la batería acotada del
+Este smoke solo carga stdlibs ya precompiladas y bibliotecas nativas; no descarga
+paquetes ni usa `~/.julia`. Para probar además el `Pkg.add` frío de FFTW/oneTBB,
+la CI pasó el first-run de r5. También puedes ejecutar la batería acotada del
 repositorio con `bash scripts/device-smoke.sh <bundle> --network`; limita Julia a un job y 1.5 GB
 de RSS por defecto. CI ejecuta `--network --runtests` sobre un rootfs Bionic; allí
 el límite de la precompilación fría se eleva a 2.5 GB. El first-run FFTW/oneTBB
