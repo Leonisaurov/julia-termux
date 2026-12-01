@@ -564,8 +564,11 @@ jobs:
           set +o allexport
           adapter="$RUNNER_TEMP/onetbb-termux-adapter"
           mkdir -p "$adapter"
+          ln -s "$PREFIX/lib/libtbb.so" "$adapter/libtbb.so"
           ln -s "$PREFIX/lib/libtbb.so" "$adapter/libtbb.so.12"
+          ln -s "$PREFIX/lib/libtbbmalloc.so" "$adapter/libtbbmalloc.so"
           ln -s "$PREFIX/lib/libtbbmalloc.so" "$adapter/libtbbmalloc.so.2"
+          ln -s "$PREFIX/lib/libtbbmalloc_proxy.so" "$adapter/libtbbmalloc_proxy.so"
           ln -s "$PREFIX/lib/libtbbmalloc_proxy.so" "$adapter/libtbbmalloc_proxy.so.2"
           cat > "$RUNNER_TEMP/probe-termux-libtbb.c" <<'EOF'
           #include <dlfcn.h>
@@ -576,10 +579,11 @@ jobs:
           int main(int argc, char **argv) {
               if (argc != 2) return 2;
               const char *names[] = {
+                  "libtbb.so", "libtbbmalloc.so", "libtbbmalloc_proxy.so",
                   "libtbb.so.12", "libtbbmalloc.so.2", "libtbbmalloc_proxy.so.2"
               };
-              void *handles[3] = {0};
-              for (int i = 0; i < 3; ++i) {
+              void *handles[6] = {0};
+              for (int i = 0; i < 6; ++i) {
                   char path[4096];
                   snprintf(path, sizeof(path), "%s/%s", argv[1], names[i]);
                   handles[i] = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -801,20 +805,26 @@ jobs:
           test -s "$JULIA_DATA/termux/artifacts/fftw-bionic/lib/libfftw3f.so"
           grep -Fq 'FFTW = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/fftw-bionic"' \
             "$JULIA_DATA/artifacts/Overrides.toml"
-          test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbb.so.12"
-          test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbb.so.12")" = \
-            /data/data/com.termux/files/usr/lib/libtbb.so
-          test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc.so.2"
-          test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc.so.2")" = \
-            /data/data/com.termux/files/usr/lib/libtbbmalloc.so
-          test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc_proxy.so.2"
-          test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/libtbbmalloc_proxy.so.2")" = \
-            /data/data/com.termux/files/usr/lib/libtbbmalloc_proxy.so
+          for product in libtbb.so libtbb.so.12; do
+            test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product"
+            test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product")" = \
+              /data/data/com.termux/files/usr/lib/libtbb.so
+          done
+          for product in libtbbmalloc.so libtbbmalloc.so.2; do
+            test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product"
+            test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product")" = \
+              /data/data/com.termux/files/usr/lib/libtbbmalloc.so
+          done
+          for product in libtbbmalloc_proxy.so libtbbmalloc_proxy.so.2; do
+            test -L "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product"
+            test "$(readlink "$JULIA_DATA/termux/artifacts/onetbb-bionic/lib/$product")" = \
+              /data/data/com.termux/files/usr/lib/libtbbmalloc_proxy.so
+          done
           grep -Fq 'oneTBB = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/onetbb-bionic"' \
             "$JULIA_DATA/artifacts/Overrides.toml"
           dpkg-deb -f julia_*_aarch64.deb Depends | grep -Eq '(^|,)[[:space:]]*libtbb([[:space:]()]|,|$)'
           test -s "$JULIA_DATA/termux/factory-support-v1"
-          grep -Fq 'oneTBB: Termux libtbb package, with soname adapters for oneTBB_jll' \
+          grep -Fq 'oneTBB: Termux libtbb package, with JLL product and soname adapters' \
             "$JULIA_DATA/termux/factory-support-v1"
           mkdir -p "$RUNNER_TEMP/pacx"
           tar -xf julia-*.pkg.tar.xz -C "$RUNNER_TEMP/pacx"

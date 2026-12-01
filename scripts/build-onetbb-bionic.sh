@@ -79,6 +79,7 @@ cat > "$WORK/accept.cpp" <<'EOF'
 
 int main() {
     const char *products[] = {
+        "libtbb.so", "libtbbmalloc.so", "libtbbmalloc_proxy.so",
         "libtbb.so.12", "libtbbmalloc.so.2", "libtbbmalloc_proxy.so.2"
     };
     for (const char *name : products) {

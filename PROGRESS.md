@@ -27,7 +27,9 @@ el runner y la empaqueta. El primer intento (`46554389614`) encontró que el
 patch impedía compilar Pkg sin red; la corrección local identifica
 TermuxRegistry por UUID y ya pasó aplicación upstream e inyección idempotente.
 El segundo build cacheado (`46556546338`) pasó y el `.ji` de Pkg cargó sin
-compilar. Falta el smoke completo de ese bundle; esta revisión no está publicada.
+compilar. Su smoke confirmó la caché y 26 checks; el fallo restante fue que
+`oneTBB_jll` necesita también el nombre de producto `libtbb.so`, además del
+soname versionado. Esta revisión no está publicada.
 
 El fallback fail-closed de `Artifacts` quedó integrado en el paquete candidato:
 una entrada glibc solo se acepta en bionic cuando su hash tiene override explícito.
@@ -66,7 +68,7 @@ además de validar los otros 37 overrides y consumidores.
 | Publicación | `r2` con defaults corregidos y `r3` con oneTBB publicadas; r4 no publicada |
 | Runtime bionic y FFTW_jll | Smoke QEMU ARM64/bionic pasa |
 | oneTBB_jll | Artefacto Bionic construido, `parallel_for` pasa; `oneTBB_jll` carga en Termux físico con r3 |
-| Smoke rootfs Bionic/ARM64 | r3: CI `46537364440` 22/22; r4 first-run pendiente tras precargar Pkg |
+| Smoke rootfs Bionic/ARM64 | r3: CI `46537364440` 22/22; r4 con caché: 26 pass / 1 fail por alias de libtbb |
 | Termux físico | r3: `FFTW + oneTBB first-run: PASS`; smoke completo y 37 overrides pendientes |
 | Paquete con defaults de FFTW | `.deb`/pacman publicados e idénticos en payload; primera instalación física confirmada |
 
@@ -93,8 +95,10 @@ El segundo run (`46556546338`, commit `19f70d3`) pasó el gate ARM64, restauró 
 caché de Julia y generó la caché de Pkg parcheado sin red. También cargó Pkg con
 `--compiled-modules=existing` y verificó los payloads de `.deb`, pacman y bundle.
 El smoke acepta ahora un `build_run_id` para probar el artefacto de Actions
-directamente, sin publicarlo antes de validar el first-run completo. El smoke de
-ese bundle queda pendiente.
+directamente, sin publicarlo antes de validar el first-run completo. La nueva
+prueba detectó que el adapter solo llevaba nombres versionados y no el nombre
+`libtbb.so` declarado por `oneTBB_jll`; la corrección añade y valida ambos
+nombres de cada producto. El build cacheado y smoke corregidos quedan pendientes.
 
 ## 2026-11-30 — Smoke r3 en rootfs Bionic
 

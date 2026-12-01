@@ -16,9 +16,10 @@ after the cached Julia build completes:
   The package writes its UUID/name override to the read-only system depot and
   stores the artifact alongside that depot.
 - `oneTBB_jll` uses Termux's prebuilt `libtbb` package. The factory adds `libtbb`
-  to the final package dependencies and ships three symlinks from the JLL's
-  expected versioned names to Termux's unversioned `libtbb.so` libraries. The
-  older separately compiled oneTBB artifact is no longer needed.
+  to the final package dependencies and ships adapters for both the JLL's
+  unversioned product names and versioned sonames, pointing to Termux's
+  prebuilt libraries. The older separately compiled oneTBB artifact is no longer
+  needed.
 
 The injection runs before pacman conversion so the `.deb` and `.pkg.tar.xz`
 carry identical runtime files. It does not modify the long Julia build cache.

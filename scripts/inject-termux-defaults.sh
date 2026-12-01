@@ -77,8 +77,11 @@ if [ -e "$ONETBB_ARTIFACT" ] || [ -L "$ONETBB_ARTIFACT" ]; then
 fi
 mkdir -p "$ONETBB_ARTIFACT/lib"
 for pair in \
+	libtbb.so:libtbb.so \
 	libtbb.so.12:libtbb.so \
+	libtbbmalloc.so:libtbbmalloc.so \
 	libtbbmalloc.so.2:libtbbmalloc.so \
+	libtbbmalloc_proxy.so:libtbbmalloc_proxy.so \
 	libtbbmalloc_proxy.so.2:libtbbmalloc_proxy.so; do
 	product="${pair%%:*}"
 	termux_lib="${pair#*:}"
@@ -144,7 +147,7 @@ cat > "$PKG_PREFIX/share/julia/termux/factory-support-v1" <<EOF
 TermuxRegistry: bundled bionic JLLWrappers fallback
 Pkg: fetch General automatically when only TermuxRegistry is installed
 FFTW: $FFTW_SHA256
-oneTBB: Termux libtbb package, with soname adapters for oneTBB_jll
+oneTBB: Termux libtbb package, with JLL product and soname adapters
 EOF
 
 INSTALLED_SIZE="$(du -sk "$WORK/root/data" | awk '{print $1}')"
