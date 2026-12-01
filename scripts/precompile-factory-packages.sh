@@ -32,6 +32,9 @@ FACTORY_DEPOT="$PREFIX/share/julia"
 REGISTRY_DEPOT="$WORK/registry-depot"
 FACTORY_ENV="$FACTORY_DEPOT/environments/termux-factory"
 JULIA_BIN="$PREFIX/bin/julia"
+# Julia on Android defaults tempdir() to /data/local/tmp; the CI rootfs has no
+# device bootstrap to create it, so route every Julia subprocess into the prefix.
+mkdir -p "$PREFIX/tmp"
 mkdir -p "$FACTORY_ENV"
 
 for dir in "$PREFIX/lib/julia" "$PREFIX/lib"; do
@@ -39,13 +42,15 @@ for dir in "$PREFIX/lib/julia" "$PREFIX/lib"; do
 	[ -e "$dir/libm.so" ] || ln -sfn /system/lib64/libm.so "$dir/libm.so"
 done
 
-JULIA_MM="$("$JULIA_BIN" --startup-file=no -e 'print(VERSION.major, ".", VERSION.minor)')"
+JULIA_MM="$(TMPDIR="$PREFIX/tmp" "$JULIA_BIN" --startup-file=no \
+	-e 'print(VERSION.major, ".", VERSION.minor)')"
 
 # Keep General outside the package's system depot. Package sources and compiled
 # caches go into the system depot; only the registry index remains temporary.
 mkdir -p "$REGISTRY_DEPOT"
 echo "== seed General in the temporary build depot"
 env JULIA_DEPOT_PATH="$REGISTRY_DEPOT:$FACTORY_DEPOT" \
+	TMPDIR="$PREFIX/tmp" \
 	JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --startup-file=no -e '
@@ -57,6 +62,7 @@ println("temporary General registry: PASS")
 echo "== precompile pinned FFTW and oneTBB Julia packages in the system depot"
 timeout --signal=TERM --kill-after=30 900 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT" \
+		TMPDIR="$PREFIX/tmp" \
 		JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic \
 		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
@@ -75,6 +81,7 @@ println("factory Julia packages precompiled: PASS")
 echo "== require existing package caches in the factory environment"
 timeout --signal=TERM --kill-after=30 180 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT" \
+		TMPDIR="$PREFIX/tmp" \
 		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --compiled-modules=strict --pkgimages=existing \
