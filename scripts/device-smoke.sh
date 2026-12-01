@@ -162,6 +162,15 @@ install_pkgs() {
 }
 if ! install_pkgs; then
 	echo "install failed — no pacman/dpkg usable package found" >&2
+	echo "install uid/gid: $(id -u):$(id -g)" >&2
+	for path in \
+		"$PREFIX/share/julia" \
+		"$PREFIX/share/julia/packages" \
+		"$PREFIX/share/julia/packages/AbstractFFTs" \
+		"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5" \
+		"$PREFIX/share/julia/packages/AbstractFFTs/4iQz5/.github"; do
+		[ ! -e "$path" ] || stat -c 'install path: mode=%a owner=%u:%g %n' "$path" >&2
+	done
 	exit 5
 fi
 echo "installed; hash table refreshed for: $(command -v julia || echo none)"
