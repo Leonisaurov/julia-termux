@@ -5,6 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/support/termux/zlib-bionic.sh"
 DEB="${1:-}"
 CACHE="${2:-}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
@@ -58,14 +59,16 @@ SYSTEM_DEPOT="$PREFIX/share/julia"
 USER_DEPOT="$WORK/user-depot"
 mkdir -p "$USER_DEPOT/artifacts"
 for product in libz.so libz.so.1; do
-	[ -e "$PREFIX/share/julia/termux/artifacts/zlib-bionic/lib/$product" ] || {
+	[ -e "$PREFIX/share/julia/termux/artifacts/$ZLIB_BIONIC_ARTIFACT_DIR/lib/$product" ] || {
 		echo "Julia base package is missing the Termux zlib alias $product" >&2
 		exit 3
 	}
 done
 cat > "$USER_DEPOT/artifacts/Overrides.toml" <<EOF
+${ZLIB_BIONIC_TREE_SHA1} = "$PREFIX/share/julia/termux/artifacts/${ZLIB_BIONIC_ARTIFACT_DIR}"
+
 ["83775a58-1f1d-513f-b197-d71354ab007a"]
-Zlib = "$PREFIX/share/julia/termux/artifacts/zlib-bionic"
+Zlib = "$PREFIX/share/julia/termux/artifacts/${ZLIB_BIONIC_ARTIFACT_DIR}"
 EOF
 
 compiled="$JULIA_DATA/compiled/v1.12"

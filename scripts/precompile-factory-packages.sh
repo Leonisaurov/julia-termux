@@ -5,6 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "$ROOT/support/termux/zlib-bionic.sh"
 DEB="${1:-}"
 CACHE_OUT="${2:-}"
 CACHE_RELEASE_TAG="${3:-julia-bionic-factory-preview-20261202-r9}"
@@ -71,8 +72,8 @@ for bundled_path in \
 	"$BUNDLED_JULIA/artifacts/Overrides.toml" \
 	"$BUNDLED_JULIA/termux/artifacts/fftw-bionic/lib/libfftw3.so" \
 	"$BUNDLED_JULIA/termux/artifacts/onetbb-bionic/lib/libtbb.so" \
-	"$BUNDLED_JULIA/termux/artifacts/zlib-bionic/lib/libz.so" \
-	"$BUNDLED_JULIA/termux/artifacts/zlib-bionic/lib/libz.so.1"; do
+	"$BUNDLED_JULIA/termux/artifacts/$ZLIB_BIONIC_ARTIFACT_DIR/lib/libz.so" \
+	"$BUNDLED_JULIA/termux/artifacts/$ZLIB_BIONIC_ARTIFACT_DIR/lib/libz.so.1"; do
 	[ -e "$bundled_path" ] || {
 		echo "injected factory support is missing from $DEB: $bundled_path" >&2
 		exit 4
@@ -82,7 +83,7 @@ mkdir -p "$FACTORY_DEPOT/artifacts" "$FACTORY_DEPOT/termux/artifacts"
 cp -a "$BUNDLED_JULIA/artifacts/Overrides.toml" "$FACTORY_DEPOT/artifacts/Overrides.toml"
 cp -a "$BUNDLED_JULIA/termux/artifacts/fftw-bionic" "$FACTORY_DEPOT/termux/artifacts/"
 cp -a "$BUNDLED_JULIA/termux/artifacts/onetbb-bionic" "$FACTORY_DEPOT/termux/artifacts/"
-cp -a "$BUNDLED_JULIA/termux/artifacts/zlib-bionic" "$FACTORY_DEPOT/termux/artifacts/"
+cp -a "$BUNDLED_JULIA/termux/artifacts/$ZLIB_BIONIC_ARTIFACT_DIR" "$FACTORY_DEPOT/termux/artifacts/"
 
 # Keep General outside the package's system depot. Package sources and compiled
 # caches go into the system depot; registries remain temporary. The defaults
@@ -257,8 +258,10 @@ for package in "${CACHE_PACKAGES[@]}"; do
 done
 rm -rf "$DEST/environments/termux-factory"
 cat > "$DEST/artifacts/Overrides.toml" <<EOF
+${ZLIB_BIONIC_TREE_SHA1} = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/${ZLIB_BIONIC_ARTIFACT_DIR}"
+
 [83775a58-1f1d-513f-b197-d71354ab007a]
-Zlib = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/zlib-bionic"
+Zlib = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/${ZLIB_BIONIC_ARTIFACT_DIR}"
 EOF
 rm -rf "$DEST/termux/artifacts/fftw-bionic" "$DEST/termux/artifacts/onetbb-bionic"
 rmdir "$DEST/termux/artifacts" 2>/dev/null || true
@@ -269,6 +272,7 @@ Pkg: downloads pinned Bionic artifacts and strict Julia cache sidecars before au
 Julia: $JULIA_VERSION, aarch64, JULIA_CPU_TARGET=generic
 Factory cache: $CACHE_URL
 Factory cache SHA256: $CACHE_SHA256
+Zlib_jll aarch64-linux-gnu hash redirect: $ZLIB_BIONIC_TREE_SHA1
 EOF
 
 CONTROL="$WORK_ROOT/DEBIAN/control"

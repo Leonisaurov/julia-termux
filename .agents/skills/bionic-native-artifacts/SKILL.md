@@ -13,6 +13,11 @@ description: Use when a Julia JLL artifact or native dependency must work on Ter
 2. Comprueba primero si Termux `main` ya ofrece la biblioteca requerida. Si el
    soname, ABI, símbolos y opciones coinciden, usa esa biblioteca y declara la
    dependencia Termux en el `.deb`.
+   Un UUID/name override sólo redirige un hash después de que Artifacts.jl
+   selecciona una variante compatible; no crea una variante Bionic ausente.
+   Si el wrapper de Bionic cae a glibc, revisa además el hash exacto que ese
+   wrapper selecciona y prueba un hash override, o añade metadatos Bionic
+   explícitos al artefacto empaquetado.
 3. Si se necesita compilar un artefacto Bionic, hazlo en CI ARM64 con las
    herramientas Termux y añade un smoke C/C++ que cargue cada soname y llame una
    función representativa. Nunca publiques como Android un binario glibc.
