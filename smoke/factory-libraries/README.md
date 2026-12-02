@@ -1,12 +1,12 @@
 # Factory library acceptance project
 
-This project exercises Julia Termux's pinned numerical, data, and utility
-packages plus the Termux native libraries. The expanded set is prepared for the
-next factory build; the currently published r7 still ships only the earlier
-FFTW/oneTBB cache set. It uses the exact factory `Project.toml` and `Manifest.toml`
-in the factory sidecar of the matching package. It creates a fresh user depot,
-uses Pkg to install this pinned set, and verifies that package and native images
-are downloaded from the Termux cache rather than generated on the device.
+This project exercises a broad starter set for numerical work, data analysis,
+tabular I/O, graphs, interpolation, and utility code. The checked-in project
+pins 22 direct dependencies; the published r8 package still carries the earlier
+set, so wait for the matching r9 candidate before running this version. It
+creates a fresh user depot, installs these exact package versions with Pkg, and
+verifies that Julia package and native images come from the Termux cache rather
+than being compiled on the device.
 
 The runner puts a fresh empty depot first in `JULIA_DEPOT_PATH` and starts Julia
 with `--compiled-modules=strict --pkgimages=existing`. Missing package caches
@@ -19,6 +19,12 @@ therefore fail the `Pkg.add` instead of being generated. It checks:
 - A BLAS matrix multiplication through Julia's BLAS interface.
 - JSON encode/decode, StaticArrays arithmetic, StatsBase summaries, Unitful
   conversion, DataFrames construction, and Roots root finding.
+- FiniteDiff's derivative, QuadGK integration, DataStructures stack operations,
+  PrettyTables output, and a reproducible StableRNG stream.
+- CSV/Tables/CategoricalArrays data handling and a zlib compression round-trip
+  through the Termux-provided library exposed by `Zlib_jll`.
+- Graphs path finding, Distances metrics, Interpolations, and one short
+  BenchmarkTools trial.
 - The wider `device-smoke.sh` battery checks GMP/MPFR, zlib, libssh2,
   curl/OpenSSL/nghttp2, 7zip, libgit2, PCRE2, SuiteSparse, and the Julia stdlibs.
 - That Pkg installed a verified cache sidecar and `.ji`/native images for the
@@ -34,5 +40,5 @@ bash smoke/factory-libraries/run.sh
 
 The test is intentionally small and single-threaded. It validates this pinned
 factory set and native libraries; it does not certify every package in the Julia
-ecosystem. Wait for the matching factory release before running it; r7 predates
-the expanded package manifest.
+ecosystem. ForwardDiff and Distributions remain outside this layer because they
+depend on `OpenSpecFun_jll`, which has no upstream Android artifact yet.

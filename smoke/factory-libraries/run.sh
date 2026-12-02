@@ -24,8 +24,15 @@ TCR_BIN="$REPO_ROOT/scripts/tcr"
 mkdir -p "$PREFIX/tmp"
 WORK="$(mktemp -d "$PREFIX/tmp/factory-libraries.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p "$WORK/project" "$WORK/depot"
+mkdir -p "$WORK/project" "$WORK/bootstrap" "$WORK/depot"
 cp "$SCRIPT_DIR/Project.toml" "$WORK/project/Project.toml"
+cat > "$WORK/bootstrap/Project.toml" <<'EOF'
+[deps]
+Tables = "bd369af6-aec1-5ad0-b16a-f7cc5008161c"
+
+[compat]
+julia = "1.12"
+EOF
 
 export JULIA_DEPOT_PATH="$WORK/depot:$FACTORY_DEPOT"
 unset JULIA_COMPILED_CACHE_PATH
@@ -36,6 +43,7 @@ export JULIA_NUM_PRECOMPILE_TASKS="${JULIA_NUM_PRECOMPILE_TASKS:-1}"
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export TMPDIR="$WORK"
 export TERMUX_FACTORY_PROJECT="$WORK/project"
+export TERMUX_FACTORY_BOOTSTRAP_PROJECT="$WORK/bootstrap"
 export TERMUX_FACTORY_ACCEPTANCE="$SCRIPT_DIR/acceptance.jl"
 
 echo "== Julia factory package set: strict cache-only first run"
@@ -50,18 +58,15 @@ timeout "${FACTORY_SMOKE_TIMEOUT:-900}" bash "$TCR_BIN" \
 		--pkgimages=existing \
 		-e '
 using Pkg
+include(joinpath(dirname(ENV["TERMUX_FACTORY_ACCEPTANCE"]), "FactorySet.jl"))
+Pkg.activate(ENV["TERMUX_FACTORY_BOOTSTRAP_PROJECT"])
+FactoryLibrarySet.add!(names=["Tables"])
+using Tables
+@assert Tables.istable(typeof((a=1, b=2)))
 Pkg.activate(ENV["TERMUX_FACTORY_PROJECT"])
-Pkg.add([
-    Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
-    Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
-    Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
-    Pkg.PackageSpec(name="JSON", version=v"1.13.4"),
-    Pkg.PackageSpec(name="StaticArrays", version=v"1.9.25"),
-    Pkg.PackageSpec(name="StatsBase", version=v"0.34.14"),
-    Pkg.PackageSpec(name="Unitful", version=v"1.29.0"),
-    Pkg.PackageSpec(name="DataFrames", version=v"1.8.3"),
-    Pkg.PackageSpec(name="Roots", version=v"3.0.15"),
-])
+FactoryLibrarySet.assert_project()
+FactoryLibrarySet.add!()
+FactoryLibrarySet.assert_versions()
 include(ENV["TERMUX_FACTORY_ACCEPTANCE"])
 '
 
@@ -70,7 +75,7 @@ find "$WORK/depot/termux/cache" -type f -name '*.installed' \
 	echo "FAIL: Pkg did not download a verified factory cache sidecar" >&2
 	exit 3
 }
-for package in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots; do
+for package in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots CSV Tables CategoricalArrays DataStructures Distances FiniteDiff Graphs Interpolations PrettyTables QuadGK StableRNGs BenchmarkTools; do
 	find "$WORK/depot/compiled/v1.12/$package" -type f -name '*.ji' \
 		-print -quit 2>/dev/null | grep -q . || {
 		echo "FAIL: precompiled cache is missing for $package" >&2

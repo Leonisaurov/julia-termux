@@ -27,12 +27,12 @@ on:
         description: "Published Julia Termux release whose runtime will be reused"
         type: string
         required: true
-        default: julia-bionic-factory-preview-20261201-r7
+        default: julia-bionic-factory-preview-20261202-r8
       release_tag:
         description: "New prerelease tag for the expanded Julia package cache"
         type: string
         required: true
-        default: julia-bionic-factory-preview-20261202-r8
+        default: julia-bionic-factory-preview-20261202-r9
       publish:
         description: "Publish the validated package and cache as a prerelease"
         type: boolean
@@ -72,7 +72,7 @@ jobs:
       - name: Download and verify the published base package
         shell: bash
         env:
-          BASE_TAG: ${{ inputs.base_release_tag || 'julia-bionic-factory-preview-20261201-r7' }}
+          BASE_TAG: ${{ inputs.base_release_tag || 'julia-bionic-factory-preview-20261202-r8' }}
         run: |
           set -euo pipefail
           [[ "$BASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || {
@@ -147,7 +147,7 @@ jobs:
         shell: bash
         timeout-minutes: 25
         env:
-          RELEASE_TAG: ${{ inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'julia-bionic-factory-preview-20261202-r9' }}
         run: |
           set -euo pipefail
           bash scripts/precompile-factory-packages.sh \
@@ -192,7 +192,7 @@ jobs:
       - name: Upload the expanded factory bundle
         uses: actions/upload-artifact@v4
         with:
-          name: julia-termux-factory-r8
+          name: julia-termux-factory-r9
           path: |
             output/julia_1.12.6_aarch64.deb
             output/julia-*.pkg.tar.xz
@@ -233,7 +233,10 @@ jobs:
               apt install --reinstall ./julia_1.12.6_aarch64.deb
 
           The package set includes FFTW, oneTBB, JSON, StaticArrays, StatsBase,
-          Unitful, DataFrames, and Roots, with precompiled Julia package images.
+          Unitful, DataFrames, Roots, CSV, Tables, CategoricalArrays, Graphs,
+          Distances, Interpolations, FiniteDiff, QuadGK, DataStructures,
+          PrettyTables, StableRNGs, and BenchmarkTools. CSV uses Termux zlib via
+          a Bionic Zlib_jll override. Package images are precompiled in CI.
           EOF
           cd output
           gh release create "$RELEASE_TAG" \

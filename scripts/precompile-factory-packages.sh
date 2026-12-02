@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEB="${1:-}"
 CACHE_OUT="${2:-}"
-CACHE_RELEASE_TAG="${3:-julia-bionic-factory-preview-20261202-r8}"
+CACHE_RELEASE_TAG="${3:-julia-bionic-factory-preview-20261202-r9}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 PKG_PREFIX_REL=data/data/com.termux/files/usr
 TMPBASE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
@@ -70,7 +70,9 @@ for bundled_path in \
 	"$BUNDLED_JULIA/registries/TermuxRegistry/BionicArtifacts.toml" \
 	"$BUNDLED_JULIA/artifacts/Overrides.toml" \
 	"$BUNDLED_JULIA/termux/artifacts/fftw-bionic/lib/libfftw3.so" \
-	"$BUNDLED_JULIA/termux/artifacts/onetbb-bionic/lib/libtbb.so"; do
+	"$BUNDLED_JULIA/termux/artifacts/onetbb-bionic/lib/libtbb.so" \
+	"$BUNDLED_JULIA/termux/artifacts/zlib-bionic/lib/libz.so" \
+	"$BUNDLED_JULIA/termux/artifacts/zlib-bionic/lib/libz.so.1"; do
 	[ -e "$bundled_path" ] || {
 		echo "injected factory support is missing from $DEB: $bundled_path" >&2
 		exit 4
@@ -80,6 +82,7 @@ mkdir -p "$FACTORY_DEPOT/artifacts" "$FACTORY_DEPOT/termux/artifacts"
 cp -a "$BUNDLED_JULIA/artifacts/Overrides.toml" "$FACTORY_DEPOT/artifacts/Overrides.toml"
 cp -a "$BUNDLED_JULIA/termux/artifacts/fftw-bionic" "$FACTORY_DEPOT/termux/artifacts/"
 cp -a "$BUNDLED_JULIA/termux/artifacts/onetbb-bionic" "$FACTORY_DEPOT/termux/artifacts/"
+cp -a "$BUNDLED_JULIA/termux/artifacts/zlib-bionic" "$FACTORY_DEPOT/termux/artifacts/"
 
 # Keep General outside the package's system depot. Package sources and compiled
 # caches go into the system depot; registries remain temporary. The defaults
@@ -104,43 +107,19 @@ timeout --signal=TERM --kill-after=30 900 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
 		TERMUX_BIONIC_CACHE_BUILD=1 \
+		TERMUX_FACTORY_PACKAGE_SET="$ROOT/smoke/factory-libraries/FactorySet.jl" \
 		JULIA_PKG_PRECOMPILE_AUTO=0 JULIA_CPU_TARGET=generic \
 		JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --startup-file=no -e '
 using Pkg
+include(ENV["TERMUX_FACTORY_PACKAGE_SET"])
 factory_env = joinpath(DEPOT_PATH[1], "environments", "termux-factory")
 Pkg.activate(factory_env)
 Pkg.Registry.status()
-Pkg.add([
-    Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
-    Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
-    # General version 1.8.0 does not define JLL products on Bionic. Pin the
-    # Bionic-aware TermuxRegistry fork into the shipped cache environment.
-    Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
-    Pkg.PackageSpec(name="JSON", version=v"1.13.4"),
-    Pkg.PackageSpec(name="StaticArrays", version=v"1.9.25"),
-    Pkg.PackageSpec(name="StatsBase", version=v"0.34.14"),
-    Pkg.PackageSpec(name="Unitful", version=v"1.29.0"),
-    Pkg.PackageSpec(name="DataFrames", version=v"1.8.3"),
-    Pkg.PackageSpec(name="Roots", version=v"3.0.15"),
-])
-expected = Dict(
-    "FFTW" => v"1.10.0",
-    "oneTBB_jll" => v"2023.1.0+0",
-    "JLLWrappers" => v"1.8.2",
-    "JSON" => v"1.13.4",
-    "StaticArrays" => v"1.9.25",
-    "StatsBase" => v"0.34.14",
-    "Unitful" => v"1.29.0",
-    "DataFrames" => v"1.8.3",
-    "Roots" => v"3.0.15",
-)
-installed = Dict(pkg.name => pkg.version for pkg in values(Pkg.dependencies()))
-for (name, version) in expected
-    get(installed, name, nothing) == version || error(
-        "factory resolved $name $(get(installed, name, nothing)), expected $version")
-end
+FactoryLibrarySet.assert_project(joinpath(factory_env, "Project.toml"))
+FactoryLibrarySet.add!()
+FactoryLibrarySet.assert_versions()
 Pkg.precompile()
 println("factory Julia packages precompiled: PASS")
 '
@@ -150,6 +129,7 @@ timeout --signal=TERM --kill-after=30 180 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
 		TERMUX_FACTORY_ACCEPTANCE="$ROOT/smoke/factory-libraries/acceptance.jl" \
+		TERMUX_FACTORY_PACKAGE_SET="$ROOT/smoke/factory-libraries/FactorySet.jl" \
 		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --compiled-modules=strict --pkgimages=existing \
@@ -157,7 +137,7 @@ timeout --signal=TERM --kill-after=30 180 \
 include(ENV["TERMUX_FACTORY_ACCEPTANCE"])
 '
 
-for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers JSON StaticArrays StatsBase Unitful DataFrames Roots; do
+for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers JSON StaticArrays StatsBase Unitful DataFrames Roots CSV Tables CategoricalArrays DataStructures Distances FiniteDiff Graphs Interpolations PrettyTables QuadGK StableRNGs BenchmarkTools; do
 	cache_dir="$FACTORY_DEPOT/compiled/v$JULIA_MM/$pkg"
 	[ -d "$cache_dir" ] && find "$cache_dir" -type f -name '*.ji' -print -quit | grep -q . || {
 		echo "missing precompiled cache for $pkg under $cache_dir" >&2
@@ -189,7 +169,7 @@ while IFS= read -r package; do
 	cp -a "$source" "$CACHE_ROOT/compiled/v$JULIA_MM/"
 	CACHE_PACKAGES+=("$package")
 done < <(find "$FACTORY_DEPOT/packages" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
-for required in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots; do
+for required in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots CSV Tables CategoricalArrays DataStructures Distances FiniteDiff Graphs Interpolations PrettyTables QuadGK StableRNGs BenchmarkTools; do
 	[[ " ${CACHE_PACKAGES[*]} " == *" $required "* ]] || {
 		echo "factory cache sidecar is missing $required" >&2
 		exit 4
@@ -221,9 +201,10 @@ CACHE_SHA256="$(sha256sum "$CACHE_OUT" | cut -d' ' -f1)"
 CACHE_URL="https://github.com/Leonisaurov/julia-termux/releases/download/$CACHE_RELEASE_TAG/$CACHE_NAME"
 echo "factory Julia cache sidecar: $CACHE_OUT ($CACHE_SHA256)"
 
-# The CI installation uses local overrides only while creating the cache. The
-# distributable base will ship neither those libraries nor their package images;
-# Pkg installs both from the cache/artifact releases on the first normal Pkg.add.
+# The CI installation uses FFTW/oneTBB overrides only while creating the cache;
+# those artifacts move to the sidecar releases. Zlib remains a symlink to the
+# Termux runtime dependency, so CSV/CodecZlib can use Zlib_jll without another
+# bundled copy of the native library.
 ARTIFACTS="$FACTORY_DEPOT/artifacts"
 if [ -d "$ARTIFACTS" ]; then
 	find "$ARTIFACTS" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
@@ -275,7 +256,10 @@ for package in "${CACHE_PACKAGES[@]}"; do
 	rm -rf "$DEST/compiled/v$JULIA_MM/$package"
 done
 rm -rf "$DEST/environments/termux-factory"
-rm -f "$DEST/artifacts/Overrides.toml"
+cat > "$DEST/artifacts/Overrides.toml" <<EOF
+[83775a58-1f1d-513f-b197-d71354ab007a]
+Zlib = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/zlib-bionic"
+EOF
 rm -rf "$DEST/termux/artifacts/fftw-bionic" "$DEST/termux/artifacts/onetbb-bionic"
 rmdir "$DEST/termux/artifacts" 2>/dev/null || true
 rm -f "$DEST/termux/factory-support-v1"

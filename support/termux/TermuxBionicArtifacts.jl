@@ -4,22 +4,32 @@
 
 function termux_bionic_catalog(pkg_uuid::Base.UUID)
     incomplete = false
+    cache_fallback = nothing
     for depot in depots()
         catalog = joinpath(depot, "registries", "TermuxRegistry", "BionicArtifacts.toml")
         isfile(catalog) || continue
         data = TOML.parsefile(catalog)
         package = get(get(data, "packages", Dict{String,Any}()), string(pkg_uuid), nothing)
-        package === nothing && continue
         cache = get(data, "cache", nothing)
         if cache isa Dict{String,Any} &&
            !isempty(get(cache, "url", "")) &&
            !isempty(get(cache, "sha256", ""))
-            return catalog, data, package, cache
+            if package !== nothing
+                return catalog, data, package, cache
+            end
+            cache_roots = get(cache, "package_uuids", String[])
+            cache_roots isa AbstractVector && all(root -> root isa String, cache_roots) ||
+                pkgerror("invalid Termux Bionic cache package UUID list")
+            if string(pkg_uuid) in cache_roots
+                cache_fallback === nothing &&
+                    (cache_fallback = (catalog, data, nothing, cache))
+            end
+        elseif package !== nothing
+            incomplete = true
         end
-        incomplete = true
     end
     incomplete && pkgerror("Termux Bionic cache metadata is incomplete for $pkg_uuid")
-    return nothing
+    return cache_fallback
 end
 
 function termux_bionic_verify_sha256(path::String, expected::String, label::String)
@@ -185,8 +195,14 @@ function termux_install_bionic_resources(pkg_root::String,
     catalog_info = termux_bionic_catalog(pkg_uuid)
     catalog_info === nothing && return nothing
     _, _, package, cache = catalog_info
-    package isa Dict{String,Any} || pkgerror("invalid Termux Bionic catalog entry for $pkg_uuid")
     cache isa Dict{String,Any} || pkgerror("Termux Bionic cache metadata is missing")
+
+    # A registry-wide cache is also needed when users first add a pure Julia
+    # package (for example Tables). Do not require an FFTW/oneTBB mapping just
+    # to fetch its package images.
+    termux_bionic_install_cache!(cache, depots1())
+    package === nothing && return nothing
+    package isa Dict{String,Any} || pkgerror("invalid Termux Bionic catalog entry for $pkg_uuid")
 
     project_file = joinpath(pkg_root, "Project.toml")
     isfile(project_file) || pkgerror("Termux catalog maps $pkg_uuid but its Project.toml is missing")
@@ -198,7 +214,6 @@ function termux_install_bionic_resources(pkg_root::String,
     actual_version == expected_version ||
         pkgerror("Termux Bionic cache does not support $(get(package, "name", string(pkg_uuid))) $actual_version")
 
-    termux_bionic_install_cache!(cache, depots1())
     termux_bionic_install_artifact!(pkg_uuid, pkg_root, package, platform)
     return nothing
 end
