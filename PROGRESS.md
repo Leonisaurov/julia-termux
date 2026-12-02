@@ -1,6 +1,6 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-12-01 UTC
+> Última actualización: 2026-12-02 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
 > qué y qué gate local cerró ese fallo. Las decisiones de build están en
@@ -13,38 +13,35 @@
 
 Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
 `julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; su smoke histórico pasó
-**21/21 comprobaciones** y no se modificó. r6 se publicó como
-`julia-bionic-factory-preview-20261201-r6`; su smoke de assets públicos pasó
-**27/27** en un rootfs Bionic ARM64 (`46600908537`). La candidata r7 está
-publicada como `julia-bionic-factory-preview-20261201-r7`; su workflow pasó el
-smoke de `Pkg.add` en depot limpio con FFTW/oneTBB y cachés estrictas
-(`46739469834`). El usuario también confirmó en Termux físico el first-run
-`Pkg.add` cache-only: FFTW round-trip, productos oneTBB y marcador del sidecar
-pasaron. La batería completa de `device-smoke.sh --network --runtests` también
-pasó **27/27** contra r7 en rootfs Bionic ARM64 de GitHub Actions
-(`46755101689`). Queda ejecutar la batería completa en Android físico y validar
-los otros 37 overrides. `julia-latest` sigue intacta.
+**21/21 comprobaciones** y sigue intacto. La candidata Bionic actual es la
+pre-release [r8](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8),
+publicada desde un artefacto ya validado. Incluye un sidecar de imágenes Julia
+precompiladas para FFTW, oneTBB, JSON, StaticArrays, StatsBase, Unitful,
+DataFrames y Roots, además de artefactos nativos Bionic para FFTW y oneTBB.
 
-El proyecto dedicado `smoke/factory-libraries/acceptance.jl` también pasó en
-`46758088722`: FFTW Float64/Float32, real y 2D, plan reusable, BLAS y
-`oneTBB_jll` scalable allocator. Ejecutó offline con `--compiled-modules=strict`
-y `--pkgimages=existing`; el check del depot vacío confirmó que no se escribieron
-archivos `.ji` ni `.so` compilados.
+La expansión pasó gate ARM64/Bionic, precompiló 70 dependencias en serie por
+debajo del límite de 2.5 GiB y cargó el conjunto desde un depot limpio con
+`--compiled-modules=strict --pkgimages=existing`, sin generar cachés de usuario
+(`46785536446`). La release se creó tras verificar el artefacto y sus checksums
+(`46789206641`). El primer run de publicación liviana (`46788779558`) inició por
+accidente el workflow de build general al empujar un tag temporal; se canceló
+antes de construir el artefacto. La publicación r8 final está intacta y no usó
+ese run.
 
-### Ampliación de la base de bibliotecas (en curso)
+La batería completa de r7 pasó **27/27 checks** en un rootfs Bionic ARM64
+(`46755101689`); el usuario confirmó antes el first-run cache-only de FFTW y
+oneTBB en Termux físico. Falta ejecutar la batería completa r8 en Android y
+validar los otros 37 overrides y consumidores. La aceptación r8 amplía el stack
+con BLAS, FFTW Float64/Float32 y varias transformadas, allocator de oneTBB,
+JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots. Los smokes nativos de
+GMP/MPFR, zlib, libssh2, curl/OpenSSL/nghttp2 y 7zip están en
+`scripts/device-smoke.sh`.
 
-El árbol de trabajo amplía el proyecto de fábrica con JSON, StaticArrays,
-StatsBase, Unitful, DataFrames y Roots, y añade pruebas de GMP/MPFR, zlib,
-libssh2, curl/OpenSSL/nghttp2 y 7zip. La siguiente candidata se fija como r8,
-pero aún no está construida ni publicada. El gate estático pasó localmente. El
-gate de receta no pudo ejecutarse en este entorno porque no existe el prefijo
-Termux `/data/data/com.termux/files/usr`; el workflow ARM64 debe volver a pasarlo
-antes de crear una release. La máquina cloud tampoco expone `/dev/kvm`, así que
-no se inició un AVD ARM64 por software; el smoke sigue corriendo los ELF Bionic
-en CPU ARM64 nativa y registra por separado que no cubre el kernel Android.
-Para evitar un rebuild completo cuando cambió el índice Termux, se añadió el
-workflow manual `Expand Julia factory cache`: toma el `.deb` r7 publicado y sólo
-reconstruye los cachés Pkg/de paquetes; aún falta ejecutarlo en GitHub Actions.
+El runner cloud no tiene `/dev/kvm`, `emulator` ni `adb`; no fue posible
+ejecutar un AVD Android aquí. CI corre ELF Bionic ARM64 en CPU ARM64 nativa y
+comprueba ABI/usuariospace, no el kernel Android ni la instalación en un teléfono.
+El workflow de expansión reutiliza el runtime publicado y limita la
+precompilación a un job para controlar RSS; no reconstruye Julia ni LLVM.
 
 La primera corrida r7 (`46752665138`) falló antes del smoke porque la suma de
 release incluía el sidecar y el workflow no lo descargaba. Tras descargar todos
@@ -149,19 +146,13 @@ además de validar los otros 37 overrides y consumidores.
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
-| Candidata bionic publicada | r7; `.deb`, pacman, bundle, sidecar y checksums disponibles |
-| Piloto r7 de caché bajo demanda | Commit `e918d7c`; CI y smoke estricto desde depot limpio pasaron |
-| Bibliotecas nativas de r7 | Artefactos FFTW y oneTBB Bionic fijados por URL y SHA256; se descargan al primer `Pkg.add` |
-| Cachés precompiladas de r7 | Sidecar Julia 1.12.6/aarch64/generic con `.ji` y `.so`; `Pkg.add` estricto pasó sin generar cachés de usuario |
-| Build y publicación r6 | Run `46598560261`, cache hit; sin reconstruir Julia desde fuentes |
-| Build y publicación r7 | Run `46739469834`, cache hit; build de Julia omitido y publicación verde |
-| Smoke assets r7 | Run `46755101689`: 27/27 en rootfs Bionic ARM64; se omite `threads` por RSS |
-| Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: offline, cachés estrictas, sin imágenes nuevas en depot vacío |
-| Instalación rootless | Permisos del depot corregidos; `apt install` pasó en el smoke público |
-| Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de `HostPlatform` |
-| Runtime bionic y FFTW_jll | QEMU ARM64/bionic: carga y FFT pasan |
-| Termux físico | r7 first-run `Pkg.add` cache-only pasó; falta la batería completa en Android y 37 overrides |
-| Otros overrides | 37 pendientes |
+| Candidata Bionic actual | r8; `.deb`, pacman, bundle, sidecar y checksums en la [release](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8) |
+| Paquetes con caché incluida | FFTW, oneTBB, JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots; 70 dependencias en total |
+| Artefactos nativos Bionic | FFTW y oneTBB con URLs y SHA256 fijados; otros runtime nativos vienen de Termux |
+| Aceptación ampliada | Run `46785536446`: depot limpio, carga estricta y 0 cachés creadas durante el smoke |
+| Smoke completo de dispositivo | r7 pasó 27/27 en rootfs ARM64/Bionic (`46755101689`); falta correr r8 en Android físico |
+| First-run físico | El usuario confirmó r7 cache-only para FFTW/oneTBB; r8 aún no probado en teléfono |
+| Overrides restantes | 37 consumidores pendientes de validación |
 
 ## 2026-12-01 — Implementar piloto de cachés bajo demanda
 

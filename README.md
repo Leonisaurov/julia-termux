@@ -33,66 +33,59 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
   vuelve a escribirlos, esos nombres siguen siendo la ruta muerta. Tampoco existe
   `packages/llvm-julia`: hoy LLVM se compila desde `deps/llvm.mk`.
 
-## Estado actual (2026-12-01)
+## Estado actual (2026-12-02)
 
-La release estable `julia-latest` sigue intacta. La candidata para Termux con
-`HostPlatform().tags["libc"] == "bionic"` es la pre-release
-[`julia-bionic-factory-preview-20261201-r7`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r7).
-Combina descargas de los artefactos nativos FFTW y oneTBB para Bionic con un
-sidecar de imágenes Julia `.ji`/`.so` precompiladas para FFTW, oneTBB y sus
-dependencias. La primera vez que añadas FFTW/oneTBB con `Pkg.add`, Pkg descargará
-ambos componentes con checksums fijados; la caché estricta hace que falle si falta una
-imagen en vez de compilarla en el teléfono. Paquetes fuera de este conjunto aún
-pueden requerir precompilación, y Julia compila métodos durante la ejecución.
+La release estable `julia-latest` sigue intacta. La candidata Bionic más reciente
+es la pre-release
+[`julia-bionic-factory-preview-20261202-r8`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8).
+Incluye el runtime Termux, los artefactos nativos FFTW y oneTBB para Bionic y un
+sidecar de imágenes Julia `.ji`/`.so` para FFTW, oneTBB, JSON, StaticArrays,
+StatsBase, Unitful, DataFrames y Roots, con sus dependencias. En CI, un depot
+limpio cargó este conjunto con `--compiled-modules=strict --pkgimages=existing`;
+en este modo cache-only, si falta una imagen la prueba falla en vez de generarla.
+Fuera de este conjunto aún puede hacer falta precompilar paquetes; Julia también
+compila métodos durante la ejecución.
 
-El run de publicación r7 (`46739469834`) reutilizó la caché del runtime y omitió
-el build de Julia. El gate ARM, `Pkg.add` en un depot limpio con imágenes
-estrictas, la FFT y oneTBB, el empaquetado y la publicación pasaron. La
-aceptación completa de r7 pasó **27/27 checks** en un rootfs Bionic ARM64 de
-GitHub Actions (`46755101689`), incluida la descarga cache-only de FFTW/oneTBB,
-el `Pkg.add` de ejemplo, FFT y los tests Julia seleccionados. El usuario confirmó
-también el first-run cache-only en Termux físico. Esa corrida CI no emula el
-kernel Android: falta ejecutar la batería completa en el teléfono y validar los
-otros 37 overrides y consumidores.
+La expansión r8 pasó el gate ARM64/Bionic, compiló 70 dependencias en serie por
+debajo del límite de 2.5 GiB, descargó y cargó el conjunto desde un depot limpio
+en modo cache-only, verificó checksums y empaquetó el bundle (`46785536446`). La
+release se creó desde ese artefacto validado (`46789206641`). La batería completa
+de r7 pasó **27/27 checks** en rootfs Bionic ARM64 (`46755101689`), y el usuario
+confirmó previamente el first-run cache-only de FFTW/oneTBB en Termux físico.
+Todavía falta ejecutar la batería completa r8 en el teléfono y validar los otros
+37 overrides y consumidores.
 
-El proyecto de aceptación de las bibliotecas de fábrica también pasó en CI
-(`46758088722`): FFTW Float64/Float32, transformadas reales y 2D, plan reusable,
-BLAS y allocator escalable de oneTBB, en modo offline y con imágenes compiladas
-estrictas. No generó imágenes `.ji` ni `.so` en el depot limpio.
+La aceptación ampliada ejercita BLAS, FFTW Float64/Float32 y varios tipos de
+transformada, allocator de oneTBB, JSON, StaticArrays, StatsBase, Unitful,
+DataFrames y Roots. La receta de Julia también usa librerías nativas Termux como
+GMP/MPFR, zlib, libssh2, curl/OpenSSL/nghttp2 y 7zip; los smoke de bajo nivel
+correspondientes están en `scripts/device-smoke.sh`.
 
-La rama de trabajo prepara la siguiente candidata (r8), todavía sin publicar:
-amplía ese proyecto y el sidecar con JSON, StaticArrays, StatsBase, Unitful,
-DataFrames y Roots. Añade operaciones reales de esas bibliotecas a la aceptación,
-y smoke de GMP/MPFR, zlib, libssh2, curl/OpenSSL/nghttp2 y 7zip, que son parte de
-las dependencias Termux declaradas por Julia. Las pruebas estrictas de caché y el
-build ARM64 de CI deben pasar antes de considerar r8 instalable.
+El workflow `Expand Julia factory cache` reutiliza el runtime publicado: genera
+los cachés en un runner ARM64 y verifica el primer `Pkg.add` en un depot limpio.
+No recompila Julia ni LLVM. Un publicador ligero recupera el artefacto validado,
+comprueba sus sumas y crea la pre-release.
 
-El workflow manual `Expand Julia factory cache` reutiliza el `.deb` r7 publicado:
-ejecuta el gate de receta, genera los cachés de Pkg y paquetes de usuario en el
-runner ARM64, y verifica el primer `Pkg.add` desde un depot limpio. No recompila
-Julia ni LLVM. Sólo publica r8 si se dispara con `publish=true` y la aceptación
-estricta queda verde.
-
-Un AVD x86_64 no sustituye esa prueba: sólo puede ejecutar código ARM cuando la
-imagen trae traducción compatible, y no representa el proceso nativo ARM64 de
-Termux. Un AVD ARM64 acelerado necesita host ARM64 y KVM; la máquina cloud actual
-no expone `/dev/kvm`. Por eso CI conserva el rootfs Bionic sobre CPU ARM64 nativa;
-prueba los ejecutables y bibliotecas, pero no el kernel Android. Referencias:
+No pude ejecutar un emulador Android aquí: el host cloud es `x86_64`, sin
+`/dev/kvm`, `emulator` ni `adb`. Un AVD x86 no ejecuta el Julia ARM64 de Termux;
+un AVD ARM64 por software sería lento y no reproduciría bien la instalación del
+teléfono. CI corre los ejecutables Bionic sobre CPU ARM64 nativa, pero su kernel
+es Linux y no Android. Referencias:
 [aceleración del emulador Android](https://developer.android.com/studio/run/emulator-acceleration)
 y [notas del emulador](https://developer.android.com/studio/releases/emulator).
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; smoke histórico 21/21 |
-| Candidata bionic publicada | `julia-bionic-factory-preview-20261201-r7`; `.deb`, pacman, bundle, sidecar y checksums |
+| Candidata bionic publicada | `julia-bionic-factory-preview-20261202-r8`; `.deb`, pacman, bundle, sidecar y checksums |
 | Bibliotecas nativas | Artefactos FFTW y oneTBB Bionic descargados por Pkg con SHA256 fijado |
 | Cachés precompiladas | Sidecar Julia 1.12.6/aarch64/generic; carga estricta desde depot limpio |
 | Publicación r6 | Run `46598560261`, con cache hit y sin recompilar el runtime |
 | Publicación r7 | Run `46739469834`: hit de caché, smoke y bundle pasaron |
 | Smoke completo sobre assets r7 | Run `46755101689`: 27 pass / 0 fail en rootfs Bionic ARM64; se omite `threads` por RSS |
 | Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: modo offline, cachés estrictas y depot limpio; pasó |
-| Siguiente base de bibliotecas | r8 en el árbol de trabajo; pendiente del gate de receta en ARM64, build de cachés y smoke cache-only |
-| Termux físico | r7 first-run cache-only pasó; falta la batería completa en Android y 37 overrides |
+| Smoke de bibliotecas de fábrica | r8 run `46785536446`: 70 dependencias cacheadas y carga estricta desde depot limpio |
+| Termux físico | r7 first-run cache-only pasó; falta probar la batería r8 en Android y 37 overrides |
 | Otros overrides | 37 consumidores pendientes de validación |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
@@ -168,29 +161,30 @@ directorio que el loader no mira. El detalle con marcas de tiempo está en
 El rebuild nativo tardó 66 min en el runner y el workflow completo 75 min; con
 cache hit, la corrida de publicación tardó 12 min. Un teléfono de 11 GB no
 alcanza para compilar Julia desde fuentes. El paquete lleva Julia, sus bibliotecas
-nativas y las cachés de las stdlibs construidas en CI. r7 descarga los artefactos
-nativos FFTW/oneTBB y las imágenes Julia precompiladas del conjunto fijado; otras
-dependencias Julia que se añadan después todavía pueden necesitar precompilarse.
+nativas y las cachés de las stdlibs construidas en CI. La candidata r8 descarga
+bajo demanda los artefactos nativos FFTW/oneTBB y las imágenes Julia
+precompiladas del conjunto fijado; otras dependencias Julia que se añadan
+después todavía pueden necesitar precompilarse.
 
 ## Descargar e instalar la candidata bionic
 
 En el shell predeterminado de Termux (fish), descarga el `.deb` y sus checksums desde la
-[pre-release r7](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261201-r7):
+[pre-release r8](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8):
 
 ```fish
-set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261201-r7
+set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261202-r8
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
 pkg update
+pkg install libtbb 7zip libgit2 libopenblas suitesparse
 apt install --reinstall ./julia_1.12.6_aarch64.deb
 julia --version
 julia -e 'using Base.BinaryPlatforms; println(Base.BinaryPlatforms.HostPlatform())'
 ```
 
-Usa `apt install` para que apt instale las dependencias declaradas. r7 ya no
-requiere el paquete Termux `libtbb`: Pkg descarga el artefacto Bionic fijado
-cuando se instala `oneTBB_jll`. Si apt dice que dependencias como `7zip`,
+Instala las dependencias de runtime de Termux antes del `.deb`; apt también
+resolverá las dependencias declaradas. Si apt dice que dependencias como `7zip`,
 `libgit2`, `libopenblas` o `suitesparse` no son instalables, revisa el mirror de
 Termux: esos paquetes están en el repositorio `main` actual. Ejecuta
 `termux-change-repo`,
@@ -249,10 +243,9 @@ println("Pkg.add + FFTW/oneTBB cache-only first-run: PASS")
 rm -rf "$WORK"
 ```
 
-Ese comando cubre el conjunto pequeño que publica r7. Para probar el conjunto
-ampliado que prepara r8 —JSON, StaticArrays, StatsBase, Unitful, DataFrames y
-Roots además de FFTW/oneTBB— clona esta rama y, una vez publicada la candidata
-r8, ejecuta:
+Ese comando cubre el caso mínimo FFTW/oneTBB. Para probar el conjunto ampliado
+que publica r8 —JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots,
+además de FFTW/oneTBB— clona el repositorio y ejecuta:
 
 ```fish
 bash smoke/factory-libraries/run.sh
@@ -269,16 +262,15 @@ precisiones y dimensiones, una operación BLAS y la API de asignación escalable
 de oneTBB. Se ejecuta con cachés estrictas y verifica que no se escriban imágenes
 compiladas nuevas en el depot temporal.
 
-CI y el usuario pasaron el first-run cache-only de r7; el log físico termina
-`FFTW + oneTBB cache-only first-run: PASS`. La batería completa también pasó en
-GitHub Actions con `bash scripts/device-smoke.sh <bundle> --network --runtests`
-(`46755101689`): **27 pass / 0 fail** sobre un rootfs Bionic ARM64. Limita Julia
-a un job; CI fija 2.5 GB de RSS máximo. Se omite el tag de estrés `threads` por
-su RSS alto. El rootfs valida Bionic y ARM64, pero no reproduce el kernel del
-teléfono. El proyecto `smoke/factory-libraries/acceptance.jl` también pasó en CI
-(`46758088722`), con FFTW Float32/Float64, real/2D y plan reutilizable, BLAS,
-allocator oneTBB y cero imágenes compiladas nuevas en el depot vacío. El smoke
-completo de r7 en Android físico y los otros 37 overrides siguen pendientes.
+El usuario pasó el first-run cache-only mínimo de r7 en Android físico; el log
+termina `FFTW + oneTBB cache-only first-run: PASS`. En CI, la batería completa
+de r7 pasó con `bash scripts/device-smoke.sh <bundle> --network --runtests`
+(`46755101689`): **27 pass / 0 fail** sobre rootfs Bionic ARM64. La aceptación
+ampliada r8 pasó en `46785536446`: cargó 70 dependencias cacheadas desde un depot
+limpio con carga estricta y sin crear cachés durante el smoke. CI limita Julia a un
+job/hilo y 2.5 GB de RSS; se omite el tag de estrés `threads` por su consumo. El
+rootfs comprueba ABI Bionic/ARM64, pero no reproduce el kernel Android. Falta la
+batería completa r8 en un teléfono y validar los otros 37 overrides y consumidores.
 
 ## Cómo instalar la release estable actual
 
