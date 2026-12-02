@@ -91,7 +91,7 @@ cp -a "$BUNDLED_JULIA/registries/TermuxRegistry" "$TERMUX_REGISTRY_DEPOT/registr
 echo "== seed General in the temporary build depot"
 env JULIA_DEPOT_PATH="$REGISTRY_DEPOT:$FACTORY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 	TMPDIR="$PREFIX/tmp" \
-	JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+	JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --startup-file=no -e '
 using Pkg
@@ -104,8 +104,8 @@ timeout --signal=TERM --kill-after=30 900 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
 		TERMUX_BIONIC_CACHE_BUILD=1 \
-		JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic \
-		JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+		JULIA_PKG_PRECOMPILE_AUTO=0 JULIA_CPU_TARGET=generic \
+		JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --startup-file=no -e '
 using Pkg
@@ -150,7 +150,7 @@ timeout --signal=TERM --kill-after=30 180 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
 		TERMUX_FACTORY_ACCEPTANCE="$ROOT/smoke/factory-libraries/acceptance.jl" \
-		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --compiled-modules=strict --pkgimages=existing \
 		--startup-file=no --project="$FACTORY_ENV" -e '

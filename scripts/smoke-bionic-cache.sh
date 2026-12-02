@@ -115,7 +115,7 @@ done
 echo "== Pkg.add from fresh depots with cache-only precompilation"
 export JULIA_DEPOT_PATH="$USER_DEPOT:$SYSTEM_DEPOT"
 export JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic
-export JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+export JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 OPENBLAS_NUM_THREADS=1
 export TMPDIR="$PREFIX/tmp"
 export TERMUX_FACTORY_PROJECT="$WORK/project"
 export TERMUX_FACTORY_ACCEPTANCE="$ROOT/smoke/factory-libraries/acceptance.jl"
