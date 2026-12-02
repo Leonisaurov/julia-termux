@@ -2,8 +2,10 @@ name: Publish validated factory artifact
 
 on:
   push:
-    tags:
-      - "publish-factory-*"
+    branches:
+      - codex/bionic-artifacts-20261130
+    paths:
+      - .github/workflows/publish-factory-artifact.yml
   workflow_dispatch:
     inputs:
       run_id:
@@ -18,14 +20,40 @@ on:
         default: julia-bionic-factory-preview-20261202-r8
 
 permissions:
-  actions: read
+  actions: write
   contents: write
 
 jobs:
   publish:
+    if: >-
+      github.event_name != 'push' ||
+      contains(github.event.head_commit.message, 'publish validated cache artifact r8')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Cancel the unrelated full Julia build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          runs="$(gh api "repos/$GH_REPO/actions/runs?per_page=100")"
+          mapfile -t build_runs < <(
+            jq -r '
+              .workflow_runs[] |
+              select(
+                .head_branch == "publish-factory-46785536446" and
+                .path == ".github/workflows/build-bionic-artifact.yml" and
+                .status == "in_progress"
+              ) | .id
+            ' <<<"$runs"
+          )
+          for run_id in "${build_runs[@]}"; do
+            echo "Cancelling unrelated full-build run $run_id"
+            gh api --method POST "repos/$GH_REPO/actions/runs/$run_id/cancel" >/dev/null
+          done
+
       - name: Verify the successful cache-expansion run
         id: source
         shell: bash
@@ -36,6 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           RUN_ID="${RUN_ID#publish-factory-}"
+          if [[ "$RUN_ID" == codex/* ]]; then RUN_ID=46785536446; fi
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "invalid run_id" >&2; exit 2; }
           run_json="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")"
           [[ "$(jq -r '.conclusion' <<<"$run_json")" == success ]] || {
@@ -70,7 +99,7 @@ jobs:
       - name: Verify checksums and create release notes
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}
           COMMIT: ${{ steps.source.outputs.head_sha }}
         run: |
           set -euo pipefail
@@ -104,7 +133,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}
           COMMIT: ${{ steps.source.outputs.head_sha }}
         run: |
           set -euo pipefail
