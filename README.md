@@ -67,6 +67,12 @@ y smoke de GMP/MPFR, zlib, libssh2, curl/OpenSSL/nghttp2 y 7zip, que son parte d
 las dependencias Termux declaradas por Julia. Las pruebas estrictas de caché y el
 build ARM64 de CI deben pasar antes de considerar r8 instalable.
 
+El workflow manual `Expand Julia factory cache` reutiliza el `.deb` r7 publicado:
+ejecuta el gate de receta, genera los cachés de Pkg y paquetes de usuario en el
+runner ARM64, y verifica el primer `Pkg.add` desde un depot limpio. No recompila
+Julia ni LLVM. Sólo publica r8 si se dispara con `publish=true` y la aceptación
+estricta queda verde.
+
 Un AVD x86_64 no sustituye esa prueba: sólo puede ejecutar código ARM cuando la
 imagen trae traducción compatible, y no representa el proceso nativo ARM64 de
 Termux. Un AVD ARM64 acelerado necesita host ARM64 y KVM; la máquina cloud actual

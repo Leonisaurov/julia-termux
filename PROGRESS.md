@@ -42,6 +42,9 @@ Termux `/data/data/com.termux/files/usr`; el workflow ARM64 debe volver a pasarl
 antes de crear una release. La máquina cloud tampoco expone `/dev/kvm`, así que
 no se inició un AVD ARM64 por software; el smoke sigue corriendo los ELF Bionic
 en CPU ARM64 nativa y registra por separado que no cubre el kernel Android.
+Para evitar un rebuild completo cuando cambió el índice Termux, se añadió el
+workflow manual `Expand Julia factory cache`: toma el `.deb` r7 publicado y sólo
+reconstruye los cachés Pkg/de paquetes; aún falta ejecutarlo en GitHub Actions.
 
 La primera corrida r7 (`46752665138`) falló antes del smoke porque la suma de
 release incluía el sidecar y el workflow no lo descargaba. Tras descargar todos

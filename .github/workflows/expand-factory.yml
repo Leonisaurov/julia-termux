@@ -1,0 +1,227 @@
+name: Expand Julia factory cache
+
+run-name: ${{ inputs.publish && 'Build and publish factory cache' || 'Build factory cache (no publish)' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_release_tag:
+        description: "Published Julia Termux release whose runtime will be reused"
+        type: string
+        required: true
+        default: julia-bionic-factory-preview-20261201-r7
+      release_tag:
+        description: "New prerelease tag for the expanded Julia package cache"
+        type: string
+        required: true
+        default: julia-bionic-factory-preview-20261202-r8
+      publish:
+        description: "Publish the validated package and cache as a prerelease"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  expand:
+    name: Reuse the Julia runtime; build only package caches
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Materialise Termux and required runtime libraries
+        uses: ./.github/actions/termux-builder
+        with:
+          recipe: packages/julia/build.sh
+          packages: util-linux procps
+
+      - name: Run the local recipe gate in its ARM64 Bionic prefix
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          "$PREFIX/bin/bash" scripts/rehearse-recipe.sh
+
+      - name: Download and verify the published base package
+        shell: bash
+        env:
+          BASE_TAG: ${{ inputs.base_release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$BASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || {
+            echo "invalid base release tag: $BASE_TAG" >&2
+            exit 2
+          }
+          mkdir -p output
+          base="https://github.com/Leonisaurov/julia-termux/releases/download/$BASE_TAG"
+          deb=output/julia_1.12.6_aarch64.deb
+          curl --fail --location --retry 3 "$base/julia_1.12.6_aarch64.deb" -o "$deb"
+          curl --fail --location --retry 3 "$base/SHA256SUMS.txt" -o output/base-SHA256SUMS.txt
+          expected=$(awk '$2 == "julia_1.12.6_aarch64.deb" {print $1}' output/base-SHA256SUMS.txt)
+          [ -n "$expected" ] || { echo "base release has no Julia .deb checksum" >&2; exit 3; }
+          echo "$expected  $deb" | sha256sum -c -
+
+      - name: Install the existing Julia runtime into the Bionic prefix
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          for dir in "$PREFIX/lib/julia" "$PREFIX/lib"; do
+            mkdir -p "$dir"
+            [ -e "$dir/libm.so" ] || ln -sfn /system/lib64/libm.so "$dir/libm.so"
+          done
+          "$PREFIX/bin/apt" install -y ./output/julia_1.12.6_aarch64.deb
+          julia --version
+
+      - name: Inject the existing Bionic native artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/inject-termux-defaults.sh output/julia_1.12.6_aarch64.deb
+          bash scripts/precompile-patched-pkg.sh output/julia_1.12.6_aarch64.deb
+
+      - name: Resolve package hosts for Bionic Julia
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT=/data/data/com.termux/files/usr
+          hosts="$ROOT/etc/hosts"
+          system_hosts=/system/etc/hosts
+          mkdir -p "$(dirname "$hosts")"
+          touch "$hosts"
+          sudo mkdir -p /system/etc
+          sudo touch "$system_hosts"
+          for hostname in github.com release-assets.githubusercontent.com \
+              objects.githubusercontent.com pkg.julialang.org us-east.pkg.julialang.org \
+              storage.julialang.net raw.githubusercontent.com; do
+            mapfile -t ips < <(getent ahostsv4 "$hostname" | awk '{print $1}' | sort -u)
+            [ "${#ips[@]}" -gt 0 ] || {
+              echo "host resolver returned no IPv4 address for $hostname" >&2
+              exit 1
+            }
+            for ip in "${ips[@]}"; do
+              for file in "$hosts" "$system_hosts"; do
+                if ! awk -v ip="$ip" -v hostname="$hostname" \
+                    '$1 == ip { for (i = 2; i <= NF; i++) if ($i == hostname) found=1 } END { exit !found }' \
+                    "$file"; then
+                  if [ "$file" = "$system_hosts" ]; then
+                    printf '%s %s\n' "$ip" "$hostname" | sudo tee -a "$file" >/dev/null
+                  else
+                    printf '%s %s\n' "$ip" "$hostname" >> "$file"
+                  fi
+                fi
+              done
+            done
+          done
+
+      - name: Precompile the expanded package set into a cache sidecar
+        shell: bash
+        timeout-minutes: 25
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          bash scripts/precompile-factory-packages.sh \
+            output/julia_1.12.6_aarch64.deb \
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz \
+            "$RELEASE_TAG"
+
+      - name: Verify the expanded set downloads without package precompilation
+        shell: bash
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          bash scripts/smoke-bionic-cache.sh \
+            output/julia_1.12.6_aarch64.deb \
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz
+
+      - name: Build pacman package and download bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v bsdtar >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -qq -y libarchive-tools
+          fi
+          bash scripts/make-pacman-pkg.sh output/julia_1.12.6_aarch64.deb output
+          (
+            cd output
+            tar -czf julia-termux-aarch64.tar.gz \
+              julia_1.12.6_aarch64.deb julia-*.pkg.tar.xz \
+              julia-bionic-factory-cache-v1.12.6.tar.gz \
+              julia-bionic-factory-cache-v1.12.6.tar.gz.sha256
+            sha256sum julia_1.12.6_aarch64.deb julia-*.pkg.tar.xz \
+              julia-bionic-factory-cache-v1.12.6.tar.gz \
+              julia-bionic-factory-cache-v1.12.6.tar.gz.sha256 \
+              julia-termux-aarch64.tar.gz > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+
+      - name: Upload the expanded factory bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: julia-termux-factory-r8
+          path: |
+            output/julia_1.12.6_aarch64.deb
+            output/julia-*.pkg.tar.xz
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz
+            output/julia-bionic-factory-cache-v1.12.6.tar.gz.sha256
+            output/julia-termux-aarch64.tar.gz
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Publish the validated prerelease
+        if: ${{ inputs.publish }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          RUN_ID: ${{ github.run_id }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]] || {
+            echo "invalid release tag: $RELEASE_TAG" >&2
+            exit 2
+          }
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "release $RELEASE_TAG already exists; choose a new release_tag" >&2
+            exit 2
+          fi
+          cat > output/notes.md <<EOF
+          Built by run $RUN_ID at $COMMIT from the existing Julia Termux runtime;
+          the Julia/LLVM source build was reused. The expanded package cache passed
+          strict cache-only acceptance on a Bionic ARM64 runner.
+
+          Install with apt:
+
+              grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
+              pkg update
+              apt install --reinstall ./julia_1.12.6_aarch64.deb
+
+          The package set includes FFTW, oneTBB, JSON, StaticArrays, StatsBase,
+          Unitful, DataFrames, and Roots, with precompiled Julia package images.
+          EOF
+          cd output
+          gh release create "$RELEASE_TAG" \
+            julia_1.12.6_aarch64.deb julia-*.pkg.tar.xz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz.sha256 \
+            julia-termux-aarch64.tar.gz SHA256SUMS.txt notes.md \
+            --title "Julia 1.12.6 for Termux (aarch64)" \
+            --target "$COMMIT" --prerelease --notes-file notes.md
