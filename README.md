@@ -48,10 +48,17 @@ pueden requerir precompilación, y Julia compila métodos durante la ejecución.
 El run de publicación r7 (`46739469834`) reutilizó la caché del runtime y omitió
 el build de Julia. El gate ARM, `Pkg.add` en un depot limpio con imágenes
 estrictas, la FFT y oneTBB, el empaquetado y la publicación pasaron. La
-aceptación de assets r6 pasó **27/27 checks** en rootfs Bionic ARM64
-(`46600908537`). El usuario confirmó también el first-run cache-only de r7 en
-Termux físico. Falta la batería completa en Android y validar los otros 37
-overrides y consumidores.
+aceptación completa de r7 pasó **27/27 checks** en un rootfs Bionic ARM64 de
+GitHub Actions (`46755101689`), incluida la descarga cache-only de FFTW/oneTBB,
+el `Pkg.add` de ejemplo, FFT y los tests Julia seleccionados. El usuario confirmó
+también el first-run cache-only en Termux físico. Esa corrida CI no emula el
+kernel Android: falta ejecutar la batería completa en el teléfono y validar los
+otros 37 overrides y consumidores.
+
+El proyecto de aceptación de las bibliotecas de fábrica también pasó en CI
+(`46758088722`): FFTW Float64/Float32, transformadas reales y 2D, plan reusable,
+BLAS y allocator escalable de oneTBB, en modo offline y con imágenes compiladas
+estrictas. No generó imágenes `.ji` ni `.so` en el depot limpio.
 
 | Pieza | Estado |
 |---|---|
@@ -61,8 +68,9 @@ overrides y consumidores.
 | Cachés precompiladas | Sidecar Julia 1.12.6/aarch64/generic; carga estricta desde depot limpio |
 | Publicación r6 | Run `46598560261`, con cache hit y sin recompilar el runtime |
 | Publicación r7 | Run `46739469834`: hit de caché, smoke y bundle pasaron |
-| Smoke sobre assets públicos | Run `46600908537`: 27 pass / 0 fail; se omite `threads` por RSS |
-| Termux físico | r7 first-run cache-only pasó; falta la batería completa y 37 overrides |
+| Smoke completo sobre assets r7 | Run `46755101689`: 27 pass / 0 fail en rootfs Bionic ARM64; se omite `threads` por RSS |
+| Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: modo offline, cachés estrictas y depot limpio; pasó |
+| Termux físico | r7 first-run cache-only pasó; falta la batería completa en Android y 37 overrides |
 | Otros overrides | 37 consumidores pendientes de validación |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
@@ -225,14 +233,16 @@ precisiones y dimensiones, una operación BLAS y la API de asignación escalable
 de oneTBB. Se ejecuta con cachés estrictas y verifica que no se escriban imágenes
 compiladas nuevas en el depot temporal.
 
-CI y el usuario pasaron este first-run de r7; el log físico termina
-`FFTW + oneTBB cache-only first-run: PASS`. También puedes ejecutar la batería
-completa del repositorio con `bash scripts/device-smoke.sh <bundle> --network`;
-limita Julia a un job y
-1.5 GB de RSS por defecto. CI ejecuta `--network --runtests` sobre un rootfs Bionic; allí
-el límite de la precompilación fría se eleva a 2.5 GB. El first-run FFTW/oneTBB
-fue confirmado en el teléfono con r3. El smoke completo de r7 en Android físico
-y los otros 37 overrides siguen pendientes.
+CI y el usuario pasaron el first-run cache-only de r7; el log físico termina
+`FFTW + oneTBB cache-only first-run: PASS`. La batería completa también pasó en
+GitHub Actions con `bash scripts/device-smoke.sh <bundle> --network --runtests`
+(`46755101689`): **27 pass / 0 fail** sobre un rootfs Bionic ARM64. Limita Julia
+a un job; CI fija 2.5 GB de RSS máximo. Se omite el tag de estrés `threads` por
+su RSS alto. El rootfs valida Bionic y ARM64, pero no reproduce el kernel del
+teléfono. El proyecto `smoke/factory-libraries/acceptance.jl` también pasó en CI
+(`46758088722`), con FFTW Float32/Float64, real/2D y plan reutilizable, BLAS,
+allocator oneTBB y cero imágenes compiladas nuevas en el depot vacío. El smoke
+completo de r7 en Android físico y los otros 37 overrides siguen pendientes.
 
 ## Cómo instalar la release estable actual
 

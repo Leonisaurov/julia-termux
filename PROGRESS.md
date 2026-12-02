@@ -20,8 +20,36 @@ publicada como `julia-bionic-factory-preview-20261201-r7`; su workflow pasó el
 smoke de `Pkg.add` en depot limpio con FFTW/oneTBB y cachés estrictas
 (`46739469834`). El usuario también confirmó en Termux físico el first-run
 `Pkg.add` cache-only: FFTW round-trip, productos oneTBB y marcador del sidecar
-pasaron. Queda ejecutar la batería completa y validar los otros 37 overrides.
-`julia-latest` sigue intacta.
+pasaron. La batería completa de `device-smoke.sh --network --runtests` también
+pasó **27/27** contra r7 en rootfs Bionic ARM64 de GitHub Actions
+(`46755101689`). Queda ejecutar la batería completa en Android físico y validar
+los otros 37 overrides. `julia-latest` sigue intacta.
+
+El proyecto dedicado `smoke/factory-libraries/acceptance.jl` también pasó en
+`46758088722`: FFTW Float64/Float32, real y 2D, plan reusable, BLAS y
+`oneTBB_jll` scalable allocator. Ejecutó offline con `--compiled-modules=strict`
+y `--pkgimages=existing`; el check del depot vacío confirmó que no se escribieron
+archivos `.ji` ni `.so` compilados.
+
+La primera corrida r7 (`46752665138`) falló antes del smoke porque la suma de
+release incluía el sidecar y el workflow no lo descargaba. Tras descargar todos
+los assets enumerados en `SHA256SUMS.txt`, la siguiente corrida
+(`46753787711`) alcanzó Julia: 26 checks pasaron y `factory_fftw_onetbb` falló
+porque el rootfs no resolvía `release-assets.githubusercontent.com`, destino
+del redirect de GitHub. El workflow ya incluye y comprueba ese host. La corrida
+final (`46755101689`) verificó los assets y pasó 27/27, incluidos
+`factory_pkg_cache`, `factory_fftw_onetbb`, `Pkg.add`, TLS, `juliac --trim=safe`
+y los tags `ccall`, `llvmcall`, `regex` y `sysinfo`. El stress `threads` se
+omite por su alto RSS; hay checks de hilos más pequeños.
+
+El job usa un runner ARM64 con rootfs Termux/Bionic, un solo job/hilo y límite
+de 2.5 GB RSS; no descarga un emulador y no compila Julia desde fuentes. Esto
+valida la ABI Bionic sobre el kernel Linux del runner, no el kernel Android del
+teléfono. El gate de receta también pasa dentro del prefijo materializado de CI;
+en el contenedor de desarrollo local no puede ejecutarse con el prefijo Android
+predeterminado. Al añadir la suite dedicada, la primera corrida (`46757244532`)
+se detuvo porque el gate detectó un `find | grep -q` en el nuevo check; se
+reemplazó por captura directa y la corrida final `46758088722` pasó ambos jobs.
 
 El piloto r7 quedó en el commit `e918d7c`. Su publicación reutilizó la caché del
 runtime: el paso de compilar Julia se omitió. El smoke confirmó que Pkg obtiene
@@ -112,11 +140,12 @@ además de validar los otros 37 overrides y consumidores.
 | Cachés precompiladas de r7 | Sidecar Julia 1.12.6/aarch64/generic con `.ji` y `.so`; `Pkg.add` estricto pasó sin generar cachés de usuario |
 | Build y publicación r6 | Run `46598560261`, cache hit; sin reconstruir Julia desde fuentes |
 | Build y publicación r7 | Run `46739469834`, cache hit; build de Julia omitido y publicación verde |
-| Smoke assets públicos | Run `46600908537`: 27/27 en rootfs Bionic ARM64; se omite `threads` por RSS |
+| Smoke assets r7 | Run `46755101689`: 27/27 en rootfs Bionic ARM64; se omite `threads` por RSS |
+| Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: offline, cachés estrictas, sin imágenes nuevas en depot vacío |
 | Instalación rootless | Permisos del depot corregidos; `apt install` pasó en el smoke público |
 | Fallback bionic en `Artifacts` | CI 5/5, incluida la etiqueta bionic de `HostPlatform` |
 | Runtime bionic y FFTW_jll | QEMU ARM64/bionic: carga y FFT pasan |
-| Termux físico | r7 first-run `Pkg.add` cache-only pasó; falta la batería completa y 37 overrides |
+| Termux físico | r7 first-run `Pkg.add` cache-only pasó; falta la batería completa en Android y 37 overrides |
 | Otros overrides | 37 pendientes |
 
 ## 2026-12-01 — Implementar piloto de cachés bajo demanda
