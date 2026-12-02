@@ -13,11 +13,21 @@
 
 Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
 `julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; su smoke histórico pasó
-**21/21 comprobaciones** y sigue intacto. La candidata Bionic actual es la
+**21/21 comprobaciones** y sigue intacto. La última candidata Bionic publicada es la
 pre-release [r8](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8),
 publicada desde un artefacto ya validado. Incluye un sidecar de imágenes Julia
 precompiladas para FFTW, oneTBB, JSON, StaticArrays, StatsBase, Unitful,
 DataFrames y Roots, además de artefactos nativos Bionic para FFTW y oneTBB.
+
+La expansión r9 de 22 raíces pasó la aceptación funcional y cache-only en el
+run `46811238184`: BLAS, FFTW, oneTBB, JSON, tablas/CSV, estadísticas, unidades,
+grafos, interpolación y utilidades numéricas. El depot vacío reutilizó el
+sidecar con `--compiled-modules=strict --pkgimages=existing`. El bundle y sus
+checksums están en el artefacto de Actions. Aún no hay release r9: la integración
+local y `GITHUB_TOKEN` de Actions fueron rechazados al crear o subir los assets.
+El workflow permite publicar este mismo run con el secret `GH_RELEASE_TOKEN`
+(`Contents: write`), sin recompilarlo. Hasta entonces r8 sigue siendo la última
+descarga publicada.
 
 La expansión pasó gate ARM64/Bionic, precompiló 70 dependencias en serie por
 debajo del límite de 2.5 GiB y cargó el conjunto desde un depot limpio con
