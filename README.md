@@ -60,6 +60,21 @@ El proyecto de aceptación de las bibliotecas de fábrica también pasó en CI
 BLAS y allocator escalable de oneTBB, en modo offline y con imágenes compiladas
 estrictas. No generó imágenes `.ji` ni `.so` en el depot limpio.
 
+La rama de trabajo prepara la siguiente candidata (r8), todavía sin publicar:
+amplía ese proyecto y el sidecar con JSON, StaticArrays, StatsBase, Unitful,
+DataFrames y Roots. Añade operaciones reales de esas bibliotecas a la aceptación,
+y smoke de GMP/MPFR, zlib, libssh2, curl/OpenSSL/nghttp2 y 7zip, que son parte de
+las dependencias Termux declaradas por Julia. Las pruebas estrictas de caché y el
+build ARM64 de CI deben pasar antes de considerar r8 instalable.
+
+Un AVD x86_64 no sustituye esa prueba: sólo puede ejecutar código ARM cuando la
+imagen trae traducción compatible, y no representa el proceso nativo ARM64 de
+Termux. Un AVD ARM64 acelerado necesita host ARM64 y KVM; la máquina cloud actual
+no expone `/dev/kvm`. Por eso CI conserva el rootfs Bionic sobre CPU ARM64 nativa;
+prueba los ejecutables y bibliotecas, pero no el kernel Android. Referencias:
+[aceleración del emulador Android](https://developer.android.com/studio/run/emulator-acceleration)
+y [notas del emulador](https://developer.android.com/studio/releases/emulator).
+
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; smoke histórico 21/21 |
@@ -70,6 +85,7 @@ estrictas. No generó imágenes `.ji` ni `.so` en el depot limpio.
 | Publicación r7 | Run `46739469834`: hit de caché, smoke y bundle pasaron |
 | Smoke completo sobre assets r7 | Run `46755101689`: 27 pass / 0 fail en rootfs Bionic ARM64; se omite `threads` por RSS |
 | Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: modo offline, cachés estrictas y depot limpio; pasó |
+| Siguiente base de bibliotecas | r8 en el árbol de trabajo; pendiente del gate de receta en ARM64, build de cachés y smoke cache-only |
 | Termux físico | r7 first-run cache-only pasó; falta la batería completa en Android y 37 overrides |
 | Otros overrides | 37 consumidores pendientes de validación |
 
@@ -226,6 +242,20 @@ println("Pkg.add + FFTW/oneTBB cache-only first-run: PASS")
 '
 rm -rf "$WORK"
 ```
+
+Ese comando cubre el conjunto pequeño que publica r7. Para probar el conjunto
+ampliado que prepara r8 —JSON, StaticArrays, StatsBase, Unitful, DataFrames y
+Roots además de FFTW/oneTBB— clona esta rama y, una vez publicada la candidata
+r8, ejecuta:
+
+```fish
+bash smoke/factory-libraries/run.sh
+```
+
+El script usa un depot temporal vacío, fija versiones, limita Julia a un hilo y
+1.5 GB de RSS por defecto, y carga con caché estricta. Si falta un sidecar, una
+imagen o un artefacto Bionic, falla en lugar de precompilar los paquetes en el
+teléfono.
 
 Para una aceptación más completa, el proyecto
 [`smoke/factory-libraries`](smoke/factory-libraries/) prueba FFTW en varias

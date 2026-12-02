@@ -13,7 +13,7 @@ on:
         description: "Pre-release tag containing the factory bundle to smoke in the ARM64 Bionic Termux rootfs"
         type: string
         required: false
-        default: julia-bionic-factory-preview-20261201-r7
+        default: julia-bionic-factory-preview-20261202-r8
       build_run_id:
         description: "Build workflow run ID with an uploaded julia-termux-bundle artifact"
         type: string

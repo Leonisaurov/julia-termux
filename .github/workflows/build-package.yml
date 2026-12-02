@@ -33,7 +33,7 @@ on:
         description: "Release tag to publish (julia-latest is stable; any other tag is a prerelease)"
         type: string
         required: false
-        default: julia-bionic-factory-preview-20261201-r7
+        default: julia-bionic-factory-preview-20261202-r8
 
 permissions:
   contents: write
@@ -714,14 +714,14 @@ jobs:
             done
           done
 
-      - name: Precompile the factory FFTW and oneTBB packages
+      - name: Precompile the factory Julia package set
         shell: bash
         timeout-minutes: 25
         run: |
           set -euo pipefail
           DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
           [ -n "$DEB" ] || { echo "no julia .deb to cache factory packages"; exit 1; }
-          CACHE_TAG="${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261201-r7' }}"
+          CACHE_TAG="${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}"
           bash scripts/precompile-factory-packages.sh "$DEB" \
             output/julia-bionic-factory-cache-v1.12.6.tar.gz "$CACHE_TAG"
 
@@ -818,7 +818,7 @@ jobs:
             test -d "$JULIA_DATA/packages/$pkg"
             test -n "$(find "$JULIA_DATA/compiled/v1.12/$pkg" -type f -name '*.ji' -print -quit)"
           done
-          for pkg in FFTW FFTW_jll oneTBB_jll AbstractFFTs; do
+          for pkg in FFTW FFTW_jll oneTBB_jll AbstractFFTs JSON StaticArrays StatsBase Unitful DataFrames Roots; do
             test ! -e "$JULIA_DATA/packages/$pkg"
             test ! -e "$JULIA_DATA/compiled/v1.12/$pkg"
           done
@@ -843,6 +843,9 @@ jobs:
           grep -Fq 'cpu_target = "generic"' "$RUNNER_TEMP/factory-cache/TermuxCache.toml"
           test -n "$(find "$RUNNER_TEMP/factory-cache/compiled/v1.12/FFTW" -type f -name '*.ji' -print -quit)"
           test -n "$(find "$RUNNER_TEMP/factory-cache/compiled/v1.12/oneTBB_jll" -type f -name '*.ji' -print -quit)"
+          for pkg in JSON StaticArrays StatsBase Unitful DataFrames Roots; do
+            test -n "$(find "$RUNNER_TEMP/factory-cache/compiled/v1.12/$pkg" -type f -name '*.ji' -print -quit)"
+          done
           mkdir -p "$RUNNER_TEMP/pacx"
           tar -xf julia-*.pkg.tar.xz -C "$RUNNER_TEMP/pacx"
           diff <(cd "$RUNNER_TEMP/debx" && find . | sort) \
@@ -881,7 +884,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           COMMIT: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261201-r7' }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}
         run: |
           set -euo pipefail
           cd bundle
@@ -909,7 +912,7 @@ jobs:
               grep '  julia-1.12.6-0-aarch64.pkg.tar.xz$' SHA256SUMS.txt | sha256sum -c -
               pacman -U julia-1.12.6-0-aarch64.pkg.tar.xz
 
-          The cache-only FFTW/oneTBB Pkg.add smoke passed in a Bionic ARM64 rootfs.
+          The cache-only factory package acceptance passed in a Bionic ARM64 rootfs.
           Repeat scripts/device-smoke.sh on an Android phone for physical-device validation.
           EOF
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then

@@ -7,8 +7,8 @@
 # Usage:
 #   bash scripts/device-smoke.sh <bundle> [--network] [--runtests [tags]]
 #     <bundle>  path or URL to a .deb, .pkg.tar.xz, or a .tar.gz/.zip holding them
-#     --network also tests a first-run FFTW + oneTBB install using the package's bundled
-#               Termux registry, system artifact override, and automatic General setup
+#     --network also tests a first-run install of the pinned factory package set using
+#               the bundled Termux registry, Bionic artifacts, and automatic General setup
 #     --runtests run parts of Julia's own test suite through tcr
 #   SMOKE_KEEP=1  keep the workdir (default: removed on exit, always)
 set -uo pipefail
@@ -203,6 +203,74 @@ for lib in ("libblastrampoline.so.5", "libgmp.so.10", "libmpfr.so.6")
     println(lib, " -> ", p)
 end
 '
+check gmp_mpfr_arithmetic '
+using Test
+@test big(12345678901234567890) * big(98765432109876543210) ==
+    big("1219326311370217952237463801111263526900")
+setprecision(256) do
+    x = BigFloat("2")
+    @test isapprox(sqrt(x)^2, x; rtol=big"1e-70")
+end
+println("GMP BigInt and MPFR BigFloat arithmetic ok")
+'
+check zlib_roundtrip '
+using Libdl, Test
+h = dlopen("libz.so.1")
+try
+    compress = dlsym(h, :compress)
+    uncompress = dlsym(h, :uncompress)
+    source = Vector{UInt8}(codeunits("Julia on Termux: zlib runtime round trip."))
+    compressed = Vector{UInt8}(undef, length(source) * 2 + 128)
+    compressed_length = Ref{Culong}(length(compressed))
+    @test ccall(compress, Cint, (Ptr{UInt8}, Ref{Culong}, Ptr{UInt8}, Culong),
+                compressed, compressed_length, source, length(source)) == 0
+    restored = Vector{UInt8}(undef, length(source))
+    restored_length = Ref{Culong}(length(restored))
+    @test ccall(uncompress, Cint, (Ptr{UInt8}, Ref{Culong}, Ptr{UInt8}, Culong),
+                restored, restored_length, compressed, compressed_length[]) == 0
+    @test restored_length[] == length(source)
+    @test restored == source
+finally
+    dlclose(h)
+end
+println("Termux zlib compress/decompress ok")
+'
+check libssh2_init_exit '
+using Libdl, Test
+h = dlopen("libssh2.so.1")
+try
+    init = dlsym(h, :libssh2_init)
+    finish = dlsym(h, :libssh2_exit)
+    @test ccall(init, Cint, (Cint,), 0) == 0
+    ccall(finish, Cvoid, ())
+finally
+    dlclose(h)
+end
+println("libssh2 init/exit ok")
+'
+check curl_native_features '
+version = read(`curl --version`, String)
+println(first(split(version, Char(10))))
+occursin("OpenSSL", version) || error("Termux curl is not using OpenSSL")
+occursin("HTTP2", version) || error("Termux curl was built without nghttp2/HTTP2")
+'
+check seven_zip_roundtrip '
+using Test
+sevenzip = Sys.which("7zz")
+sevenzip === nothing && (sevenzip = Sys.which("7z"))
+sevenzip === nothing && error("7zip command (7zz/7z) was not installed")
+mktempdir() do root
+    source = joinpath(root, "sample.txt")
+    archive = joinpath(root, "sample.7z")
+    output = joinpath(root, "extracted")
+    mkpath(output)
+    write(source, "Termux Julia package dependency smoke\n")
+    run(Cmd([sevenzip, "a", "-y", archive, source]))
+    run(Cmd([sevenzip, "x", "-y", archive, "-o" * output]))
+    @test read(joinpath(output, "sample.txt"), String) == read(source, String)
+end
+println("7zip create/extract round trip ok")
+'
 check blas_vendor '
 using LinearAlgebra
 v = LinearAlgebra.BLAS.vendor()
@@ -296,13 +364,14 @@ m === nothing && error("regex did not match")
 println("regex+jit ok")
 '
 if [ "$NETWORK" = 1 ]; then
-	# Use a fresh package depot and resolve the pinned FFTW/oneTBB versions. Pkg.add
-	# fetches their native artifacts and Julia cache sidecar before auto-precompile;
+	# Use a fresh package depot and resolve the pinned factory set. Pkg.add fetches
+	# Bionic native artifacts and the Julia cache sidecar before auto-precompile;
 	# strict cache loading then proves the user depot received those images.
-	check_factory_fftw() {
-		local name=factory_fftw_onetbb log="$WORK/out.factory_fftw_onetbb.log" rc
+	check_factory_packages() {
+		local name=factory_library_cache log="$WORK/out.factory_libraries.log" rc
 		local project="$WORK/factory-project"
-		mkdir -p "$WORK/factory-depot"
+		mkdir -p "$WORK/factory-depot" "$project"
+		cp "$SCRIPT_DIR/../smoke/factory-libraries/Project.toml" "$project/Project.toml"
 		check_factory_pkg_cache() {
 			local cache_name=factory_pkg_cache cache_log="$WORK/out.factory_pkg_cache.log" cache_rc
 			run_limited "${TIMEOUT:-900}" env \
@@ -324,10 +393,10 @@ println("factory Pkg compiled cache: PASS (", Pkg.VERSION, ")")
 			fi
 		}
 		check_factory_pkg_cache
-		mkdir -p "$project"
 		run_limited "${TIMEOUT:-900}" env \
 			JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
 			JULIA_PKG_PRECOMPILE_AUTO=1 TERMUX_FACTORY_PROJECT="$project" \
+			TERMUX_FACTORY_ACCEPTANCE="$SCRIPT_DIR/../smoke/factory-libraries/acceptance.jl" \
 			JULIA_CPU_TARGET=generic \
 			julia --compiled-modules=strict --pkgimages=existing --startup=no -e '
 using Pkg
@@ -336,26 +405,23 @@ Pkg.add([
     Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
     Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
     Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
+    Pkg.PackageSpec(name="JSON", version=v"1.13.4"),
+    Pkg.PackageSpec(name="StaticArrays", version=v"1.9.25"),
+    Pkg.PackageSpec(name="StatsBase", version=v"0.34.14"),
+    Pkg.PackageSpec(name="Unitful", version=v"1.29.0"),
+    Pkg.PackageSpec(name="DataFrames", version=v"1.8.3"),
+    Pkg.PackageSpec(name="Roots", version=v"3.0.15"),
 ])
-wrappers = only([pkg for pkg in values(Pkg.dependencies()) if pkg.name == "JLLWrappers"])
-@assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
-println("FFTW/oneTBB package, artifact, and cache downloads: PASS")
+include(ENV["TERMUX_FACTORY_ACCEPTANCE"])
+println("factory packages, native artifacts, and cache downloads: PASS")
 ' >"$log" 2>&1
 		rc=$?
 		if [ "$rc" -eq 0 ]; then
 			run_limited "${TIMEOUT:-900}" env \
 				JULIA_DEPOT_PATH="$WORK/factory-depot:$PREFIX/share/julia" \
-				JULIA_CPU_TARGET=generic \
+				JULIA_CPU_TARGET=generic TERMUX_FACTORY_ACCEPTANCE="$SCRIPT_DIR/../smoke/factory-libraries/acceptance.jl" \
 				julia --compiled-modules=strict --pkgimages=existing --startup=no \
-					--project="$project" -e '
-using FFTW, oneTBB_jll
-@assert oneTBB_jll.libtbb != C_NULL
-@assert oneTBB_jll.libtbbmalloc != C_NULL
-@assert oneTBB_jll.libtbbmalloc_proxy != C_NULL
-x = ComplexF64[1, 2, 3, 4]
-@assert ifft(fft(x)) ≈ x
-println("FFTW + oneTBB precompiled first-run: PASS")
-' >>"$log" 2>&1
+					--project="$project" -e 'include(ENV["TERMUX_FACTORY_ACCEPTANCE"])' >>"$log" 2>&1
 			rc=$?
 		fi
 		if [ "$rc" -eq 0 ]; then
@@ -365,8 +431,12 @@ println("FFTW + oneTBB precompiled first-run: PASS")
 				echo "Termux Julia cache sidecar was not installed" >>"$log"
 				rc=1
 			}
-			for pkg in FFTW FFTW_jll oneTBB_jll; do
+			for pkg in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots; do
 				for extension in ji so; do
+					case "$pkg:$extension" in
+						FFTW:ji|FFTW:so|FFTW_jll:ji|FFTW_jll:so|oneTBB_jll:ji|oneTBB_jll:so) ;;
+						*:so) continue ;;
+					esac
 					find "$WORK/factory-depot/compiled/v1.12/$pkg" -type f \
 						-name "*.$extension" -print -quit 2>/dev/null | grep -q . || {
 						echo "downloaded cache is missing $pkg/*.$extension" >>"$log"
@@ -387,7 +457,7 @@ println("FFTW + oneTBB precompiled first-run: PASS")
 			fail=$((fail + 1))
 		fi
 	}
-	check_factory_fftw
+	check_factory_packages
 	check pkg_add '
 using Pkg
 Pkg.activate(mktempdir())

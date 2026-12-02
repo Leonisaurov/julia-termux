@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Build the first Julia package-cache sidecar on the Bionic ARM64 runner. The
-# resulting Julia images are released separately and fetched by normal Pkg.add;
-# only the small Pkg/JLLWrappers bootstrap stays in the Julia base package.
+# Build the Julia package-cache sidecar on the Bionic ARM64 runner. The resulting
+# Julia images are released separately and fetched by normal Pkg.add; only the
+# small Pkg/JLLWrappers bootstrap stays in the Julia base package.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEB="${1:-}"
 CACHE_OUT="${2:-}"
-CACHE_RELEASE_TAG="${3:-julia-bionic-factory-preview-20261201-r7}"
+CACHE_RELEASE_TAG="${3:-julia-bionic-factory-preview-20261202-r8}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 PKG_PREFIX_REL=data/data/com.termux/files/usr
 TMPBASE="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
@@ -44,6 +44,7 @@ JULIA_BIN="$PREFIX/bin/julia"
 # device bootstrap to create it, so route every Julia subprocess into the prefix.
 mkdir -p "$PREFIX/tmp"
 mkdir -p "$FACTORY_ENV"
+cp "$ROOT/smoke/factory-libraries/Project.toml" "$FACTORY_ENV/Project.toml"
 
 for dir in "$PREFIX/lib/julia" "$PREFIX/lib"; do
 	mkdir -p "$dir"
@@ -98,7 +99,7 @@ Pkg.Registry.add("General")
 println("temporary General registry: PASS")
 '
 
-echo "== precompile pinned FFTW and oneTBB Julia packages in the system depot"
+echo "== precompile the pinned Julia factory package set in the system depot"
 timeout --signal=TERM --kill-after=30 900 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
@@ -117,9 +118,29 @@ Pkg.add([
     # General version 1.8.0 does not define JLL products on Bionic. Pin the
     # Bionic-aware TermuxRegistry fork into the shipped cache environment.
     Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
+    Pkg.PackageSpec(name="JSON", version=v"1.13.4"),
+    Pkg.PackageSpec(name="StaticArrays", version=v"1.9.25"),
+    Pkg.PackageSpec(name="StatsBase", version=v"0.34.14"),
+    Pkg.PackageSpec(name="Unitful", version=v"1.29.0"),
+    Pkg.PackageSpec(name="DataFrames", version=v"1.8.3"),
+    Pkg.PackageSpec(name="Roots", version=v"3.0.15"),
 ])
-wrappers = only([pkg for pkg in values(Pkg.dependencies()) if pkg.name == "JLLWrappers"])
-@assert wrappers.version == v"1.8.2" "factory resolved JLLWrappers $(wrappers.version), expected Termux 1.8.2"
+expected = Dict(
+    "FFTW" => v"1.10.0",
+    "oneTBB_jll" => v"2023.1.0+0",
+    "JLLWrappers" => v"1.8.2",
+    "JSON" => v"1.13.4",
+    "StaticArrays" => v"1.9.25",
+    "StatsBase" => v"0.34.14",
+    "Unitful" => v"1.29.0",
+    "DataFrames" => v"1.8.3",
+    "Roots" => v"3.0.15",
+)
+installed = Dict(pkg.name => pkg.version for pkg in values(Pkg.dependencies()))
+for (name, version) in expected
+    get(installed, name, nothing) == version || error(
+        "factory resolved $name $(get(installed, name, nothing)), expected $version")
+end
 Pkg.precompile()
 println("factory Julia packages precompiled: PASS")
 '
@@ -128,25 +149,24 @@ echo "== require existing package caches in the factory environment"
 timeout --signal=TERM --kill-after=30 180 \
 	env JULIA_DEPOT_PATH="$FACTORY_DEPOT:$REGISTRY_DEPOT:$TERMUX_REGISTRY_DEPOT" \
 		TMPDIR="$PREFIX/tmp" \
+		TERMUX_FACTORY_ACCEPTANCE="$ROOT/smoke/factory-libraries/acceptance.jl" \
 		JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 	"$PREFIX/bin/bash" "$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$JULIA_BIN" --compiled-modules=strict --pkgimages=existing \
 		--startup-file=no --project="$FACTORY_ENV" -e '
-using FFTW, oneTBB_jll
-@assert oneTBB_jll.libtbb != C_NULL
-@assert oneTBB_jll.libtbbmalloc != C_NULL
-@assert oneTBB_jll.libtbbmalloc_proxy != C_NULL
-x = ComplexF64[1, 2, 3, 4]
-@assert ifft(fft(x)) ≈ x
-println("factory FFTW/oneTBB existing caches: PASS")
+include(ENV["TERMUX_FACTORY_ACCEPTANCE"])
 '
 
-for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers; do
+for pkg in FFTW FFTW_jll oneTBB_jll JLLWrappers JSON StaticArrays StatsBase Unitful DataFrames Roots; do
 	cache_dir="$FACTORY_DEPOT/compiled/v$JULIA_MM/$pkg"
 	[ -d "$cache_dir" ] && find "$cache_dir" -type f -name '*.ji' -print -quit | grep -q . || {
 		echo "missing precompiled cache for $pkg under $cache_dir" >&2
 		exit 4
 	}
+	case "$pkg" in
+		FFTW|FFTW_jll|oneTBB_jll|JLLWrappers) ;;
+		*) continue ;;
+	esac
 	find "$cache_dir" -type f -name '*.so' -print -quit | grep -q . || {
 		echo "missing native package image for $pkg under $cache_dir" >&2
 		exit 4
@@ -169,7 +189,7 @@ while IFS= read -r package; do
 	cp -a "$source" "$CACHE_ROOT/compiled/v$JULIA_MM/"
 	CACHE_PACKAGES+=("$package")
 done < <(find "$FACTORY_DEPOT/packages" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
-for required in FFTW FFTW_jll oneTBB_jll; do
+for required in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots; do
 	[[ " ${CACHE_PACKAGES[*]} " == *" $required "* ]] || {
 		echo "factory cache sidecar is missing $required" >&2
 		exit 4

@@ -31,6 +31,18 @@ El proyecto dedicado `smoke/factory-libraries/acceptance.jl` también pasó en
 y `--pkgimages=existing`; el check del depot vacío confirmó que no se escribieron
 archivos `.ji` ni `.so` compilados.
 
+### Ampliación de la base de bibliotecas (en curso)
+
+El árbol de trabajo amplía el proyecto de fábrica con JSON, StaticArrays,
+StatsBase, Unitful, DataFrames y Roots, y añade pruebas de GMP/MPFR, zlib,
+libssh2, curl/OpenSSL/nghttp2 y 7zip. La siguiente candidata se fija como r8,
+pero aún no está construida ni publicada. El gate estático pasó localmente. El
+gate de receta no pudo ejecutarse en este entorno porque no existe el prefijo
+Termux `/data/data/com.termux/files/usr`; el workflow ARM64 debe volver a pasarlo
+antes de crear una release. La máquina cloud tampoco expone `/dev/kvm`, así que
+no se inició un AVD ARM64 por software; el smoke sigue corriendo los ELF Bionic
+en CPU ARM64 nativa y registra por separado que no cubre el kernel Android.
+
 La primera corrida r7 (`46752665138`) falló antes del smoke porque la suma de
 release incluía el sidecar y el workflow no lo descargaba. Tras descargar todos
 los assets enumerados en `SHA256SUMS.txt`, la siguiente corrida

@@ -1,7 +1,13 @@
+using DataFrames
 using FFTW
+using JSON
 using Libdl
 using LinearAlgebra
 using Pkg
+using Roots
+using StaticArrays
+using StatsBase
+using Unitful
 using oneTBB_jll
 
 const FACTORY_PACKAGES = Pkg.dependencies()
@@ -20,10 +26,43 @@ platform = Base.BinaryPlatforms.HostPlatform()
 fftw_version = factory_version("FFTW")
 tbb_version = factory_version("oneTBB_jll")
 wrappers_version = factory_version("JLLWrappers")
+json_version = factory_version("JSON")
+staticarrays_version = factory_version("StaticArrays")
+statsbase_version = factory_version("StatsBase")
+unitful_version = factory_version("Unitful")
+dataframes_version = factory_version("DataFrames")
+roots_version = factory_version("Roots")
 @assert fftw_version == v"1.10.0" "unexpected FFTW version: $fftw_version"
 @assert tbb_version == v"2023.1.0+0" "unexpected oneTBB_jll version: $tbb_version"
 @assert wrappers_version == v"1.8.2" "unexpected JLLWrappers version: $wrappers_version"
+@assert json_version == v"1.13.4" "unexpected JSON version: $json_version"
+@assert staticarrays_version == v"1.9.25" "unexpected StaticArrays version: $staticarrays_version"
+@assert statsbase_version == v"0.34.14" "unexpected StatsBase version: $statsbase_version"
+@assert unitful_version == v"1.29.0" "unexpected Unitful version: $unitful_version"
+@assert dataframes_version == v"1.8.3" "unexpected DataFrames version: $dataframes_version"
+@assert roots_version == v"3.0.15" "unexpected Roots version: $roots_version"
 println("PASS: factory package versions — FFTW $fftw_version, oneTBB_jll $tbb_version")
+
+# Exercise a compact, common Julia package base: JSON serialization, static
+# arrays, descriptive statistics, physical units, data frames, and root finding.
+record = JSON.parse("{\"samples\":[1,2,3],\"label\":\"termux\"}")
+@assert record["samples"] == [1, 2, 3]
+@assert JSON.parse(JSON.json(record)) == record
+
+v = SVector(1.0, 2.0, 3.0)
+@assert dot(v, v) == 14.0
+
+table = DataFrame(group=["a", "b", "a"], value=[1.0, 2.0, 3.0])
+@assert nrow(table) == 3
+@assert StatsBase.mean(table.value) == 2.0
+@assert StatsBase.countmap(table.group)["a"] == 2
+
+distance = 3u"m" + 20u"cm"
+@assert ustrip(u"m", distance) ≈ 3.2
+
+root = Roots.find_zero(x -> x^2 - 2, 1.0)
+@assert isapprox(root, sqrt(2); rtol=1e-10)
+println("PASS: JSON, StaticArrays, StatsBase, Unitful, DataFrames, and Roots")
 
 # Force the actual BLAS entry point used by LinearAlgebra.
 a = Float64[1 2; 3 4]

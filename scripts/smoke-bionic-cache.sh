@@ -44,6 +44,7 @@ hide_path() {
 }
 
 mkdir -p "$WORK/package" "$WORK/user-depot" "$WORK/project"
+cp "$ROOT/smoke/factory-libraries/Project.toml" "$WORK/project/Project.toml"
 dpkg-deb -x "$DEB" "$WORK/package"
 JULIA_DATA="$WORK/package/data/data/com.termux/files/usr/share/julia"
 SYSTEM_DEPOT="$PREFIX/share/julia"
@@ -51,7 +52,7 @@ USER_DEPOT="$WORK/user-depot"
 
 compiled="$JULIA_DATA/compiled/v1.12"
 [ -d "$compiled/Pkg" ] || { echo "base package is missing compiled/Pkg" >&2; exit 3; }
-for package in FFTW FFTW_jll oneTBB_jll AbstractFFTs; do
+for package in FFTW FFTW_jll oneTBB_jll AbstractFFTs JSON StaticArrays StatsBase Unitful DataFrames Roots; do
 	[ ! -e "$compiled/$package" ] || {
 		echo "optional $package cache leaked into the Julia base package" >&2
 		exit 3
@@ -100,7 +101,7 @@ hide_path "$SYSTEM_DEPOT/environments/termux-factory" "$WORK/hidden/environments
 hide_path "$SYSTEM_DEPOT/artifacts/Overrides.toml" "$WORK/hidden/artifacts/Overrides.toml"
 hide_path "$SYSTEM_DEPOT/termux/artifacts/fftw-bionic" "$WORK/hidden/termux/artifacts/fftw-bionic"
 hide_path "$SYSTEM_DEPOT/termux/artifacts/onetbb-bionic" "$WORK/hidden/termux/artifacts/onetbb-bionic"
-for package in FFTW FFTW_jll oneTBB_jll AbstractFFTs; do
+for package in FFTW FFTW_jll oneTBB_jll AbstractFFTs JSON StaticArrays StatsBase Unitful DataFrames Roots; do
 	[ ! -e "$SYSTEM_DEPOT/packages/$package" ] || {
 		echo "optional $package source leaked into the system depot view" >&2
 		exit 4
@@ -117,6 +118,7 @@ export JULIA_PKG_PRECOMPILE_AUTO=1 JULIA_CPU_TARGET=generic
 export JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 export TMPDIR="$PREFIX/tmp"
 export TERMUX_FACTORY_PROJECT="$WORK/project"
+export TERMUX_FACTORY_ACCEPTANCE="$ROOT/smoke/factory-libraries/acceptance.jl"
 timeout --signal=TERM --kill-after=30 900 \
 	"$ROOT/scripts/tcr" -n 19 -j 1 -m 2560 -r 512 -- \
 	"$PREFIX/bin/julia" --compiled-modules=strict --pkgimages=existing \
@@ -127,21 +129,26 @@ Pkg.add([
     Pkg.PackageSpec(name="FFTW", version=v"1.10.0"),
     Pkg.PackageSpec(name="oneTBB_jll", version=v"2023.1.0+0"),
     Pkg.PackageSpec(name="JLLWrappers", version=v"1.8.2"),
+    Pkg.PackageSpec(name="JSON", version=v"1.13.4"),
+    Pkg.PackageSpec(name="StaticArrays", version=v"1.9.25"),
+    Pkg.PackageSpec(name="StatsBase", version=v"0.34.14"),
+    Pkg.PackageSpec(name="Unitful", version=v"1.29.0"),
+    Pkg.PackageSpec(name="DataFrames", version=v"1.8.3"),
+    Pkg.PackageSpec(name="Roots", version=v"3.0.15"),
 ])
-using FFTW, oneTBB_jll
-@assert ifft(fft(ComplexF64[1, 2, 3, 4])) ≈ ComplexF64[1, 2, 3, 4]
-@assert oneTBB_jll.libtbb != C_NULL
-@assert oneTBB_jll.libtbbmalloc != C_NULL
-@assert oneTBB_jll.libtbbmalloc_proxy != C_NULL
-println("Bionic FFTW/oneTBB Pkg.add cache-only: PASS")
+include(ENV["TERMUX_FACTORY_ACCEPTANCE"])
 '
 
 find "$USER_DEPOT/termux/cache" -type f -name '*.installed' -print -quit | grep -q . || {
 	echo "Pkg.add did not install a verified Julia cache sidecar" >&2
 	exit 4
 }
-for package in FFTW FFTW_jll oneTBB_jll; do
+for package in FFTW FFTW_jll oneTBB_jll JSON StaticArrays StatsBase Unitful DataFrames Roots; do
 	for extension in ji so; do
+		case "$package:$extension" in
+			FFTW:ji|FFTW:so|FFTW_jll:ji|FFTW_jll:so|oneTBB_jll:ji|oneTBB_jll:so) ;;
+			*:so) continue ;;
+		esac
 		find "$USER_DEPOT/compiled/v1.12/$package" -type f -name "*.$extension" \
 			-print -quit | grep -q . || {
 			echo "downloaded cache is missing compiled/$package/*.$extension" >&2
