@@ -23,9 +23,9 @@ removed from the base package.
   the cache. The registry-wide cache can be fetched by a curated package root,
   including pure Julia packages such as Tables that have no Bionic artifact
   mapping of their own. An unrelated package add does not fetch that sidecar.
-- `inject-termux-defaults.sh` exposes Termux's installed `zlib` through an
-  artifact-shaped symlink for `Zlib_jll`. The base `.deb` retains only that
-  runtime-library override; FFTW and oneTBB remain on-demand native artifacts.
+- Julia already depends on Termux's `zlib`; its standard-library `Zlib_jll`
+  resolves the system SONAME directly. The base `.deb` needs no zlib artifact
+  override; FFTW and oneTBB remain on-demand native artifacts.
 - The base retains Pkg, the Bionic-aware `JLLWrappers`, and `Preferences`
   sources/caches. FFTW, oneTBB, and the remaining optional JLL stack arrive on
   demand from their library and cache releases.

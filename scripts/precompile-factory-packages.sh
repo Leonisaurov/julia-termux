@@ -70,9 +70,7 @@ for bundled_path in \
 	"$BUNDLED_JULIA/registries/TermuxRegistry/BionicArtifacts.toml" \
 	"$BUNDLED_JULIA/artifacts/Overrides.toml" \
 	"$BUNDLED_JULIA/termux/artifacts/fftw-bionic/lib/libfftw3.so" \
-	"$BUNDLED_JULIA/termux/artifacts/onetbb-bionic/lib/libtbb.so" \
-	"$BUNDLED_JULIA/termux/artifacts/zlib-bionic/lib/libz.so" \
-	"$BUNDLED_JULIA/termux/artifacts/zlib-bionic/lib/libz.so.1"; do
+	"$BUNDLED_JULIA/termux/artifacts/onetbb-bionic/lib/libtbb.so"; do
 	[ -e "$bundled_path" ] || {
 		echo "injected factory support is missing from $DEB: $bundled_path" >&2
 		exit 4
@@ -82,7 +80,6 @@ mkdir -p "$FACTORY_DEPOT/artifacts" "$FACTORY_DEPOT/termux/artifacts"
 cp -a "$BUNDLED_JULIA/artifacts/Overrides.toml" "$FACTORY_DEPOT/artifacts/Overrides.toml"
 cp -a "$BUNDLED_JULIA/termux/artifacts/fftw-bionic" "$FACTORY_DEPOT/termux/artifacts/"
 cp -a "$BUNDLED_JULIA/termux/artifacts/onetbb-bionic" "$FACTORY_DEPOT/termux/artifacts/"
-cp -a "$BUNDLED_JULIA/termux/artifacts/zlib-bionic" "$FACTORY_DEPOT/termux/artifacts/"
 
 # Keep General outside the package's system depot. Package sources and compiled
 # caches go into the system depot; registries remain temporary. The defaults
@@ -202,9 +199,8 @@ CACHE_URL="https://github.com/Leonisaurov/julia-termux/releases/download/$CACHE_
 echo "factory Julia cache sidecar: $CACHE_OUT ($CACHE_SHA256)"
 
 # The CI installation uses FFTW/oneTBB overrides only while creating the cache;
-# those artifacts move to the sidecar releases. Zlib remains a symlink to the
-# Termux runtime dependency, so CSV/CodecZlib can use Zlib_jll without another
-# bundled copy of the native library.
+# those artifacts move to the sidecar releases. Julia's stdlib Zlib_jll resolves
+# Termux's zlib soname directly, so the base package needs no zlib artifact.
 ARTIFACTS="$FACTORY_DEPOT/artifacts"
 if [ -d "$ARTIFACTS" ]; then
 	find "$ARTIFACTS" -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
@@ -256,10 +252,7 @@ for package in "${CACHE_PACKAGES[@]}"; do
 	rm -rf "$DEST/compiled/v$JULIA_MM/$package"
 done
 rm -rf "$DEST/environments/termux-factory"
-cat > "$DEST/artifacts/Overrides.toml" <<EOF
-[83775a58-1f1d-513f-b197-d71354ab007a]
-Zlib = "/data/data/com.termux/files/usr/share/julia/termux/artifacts/zlib-bionic"
-EOF
+: > "$DEST/artifacts/Overrides.toml"
 rm -rf "$DEST/termux/artifacts/fftw-bionic" "$DEST/termux/artifacts/onetbb-bionic"
 rmdir "$DEST/termux/artifacts" 2>/dev/null || true
 rm -f "$DEST/termux/factory-support-v1"

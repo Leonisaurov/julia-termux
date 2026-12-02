@@ -235,8 +235,8 @@ jobs:
           The package set includes FFTW, oneTBB, JSON, StaticArrays, StatsBase,
           Unitful, DataFrames, Roots, CSV, Tables, CategoricalArrays, Graphs,
           Distances, Interpolations, FiniteDiff, QuadGK, DataStructures,
-          PrettyTables, StableRNGs, and BenchmarkTools. CSV uses Termux zlib via
-          a Bionic Zlib_jll override. Package images are precompiled in CI.
+          PrettyTables, StableRNGs, and BenchmarkTools. CSV uses Termux's system
+          zlib via Julia's standard-library Zlib_jll. Package images are precompiled in CI.
           EOF
           cd output
           gh release create "$RELEASE_TAG" \

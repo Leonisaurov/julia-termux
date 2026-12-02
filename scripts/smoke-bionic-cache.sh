@@ -56,17 +56,6 @@ dpkg-deb -x "$DEB" "$WORK/package"
 JULIA_DATA="$WORK/package/data/data/com.termux/files/usr/share/julia"
 SYSTEM_DEPOT="$PREFIX/share/julia"
 USER_DEPOT="$WORK/user-depot"
-mkdir -p "$USER_DEPOT/artifacts"
-for product in libz.so libz.so.1; do
-	[ -e "$PREFIX/share/julia/termux/artifacts/zlib-bionic/lib/$product" ] || {
-		echo "Julia base package is missing the Termux zlib alias $product" >&2
-		exit 3
-	}
-done
-cat > "$USER_DEPOT/artifacts/Overrides.toml" <<EOF
-["83775a58-1f1d-513f-b197-d71354ab007a"]
-Zlib = "$PREFIX/share/julia/termux/artifacts/zlib-bionic"
-EOF
 
 compiled="$JULIA_DATA/compiled/v1.12"
 [ -d "$compiled/Pkg" ] || { echo "base package is missing compiled/Pkg" >&2; exit 3; }

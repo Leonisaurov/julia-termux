@@ -36,8 +36,6 @@ ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/fftw-bionic"
 INSTALLED_ARTIFACT="$TERMUX_PREFIX/share/julia/termux/artifacts/fftw-bionic"
 ONETBB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
 INSTALLED_ONETBB="$TERMUX_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
-ZLIB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/zlib-bionic"
-INSTALLED_ZLIB="$TERMUX_PREFIX/share/julia/termux/artifacts/zlib-bionic"
 OVERRIDES="$PKG_PREFIX/share/julia/artifacts/Overrides.toml"
 CONTROL="$WORK/root/DEBIAN/control"
 
@@ -111,18 +109,6 @@ for product in libtbb.so libtbbmalloc.so libtbbmalloc_proxy.so; do
 	}
 done
 
-# Zlib_jll has no Android artifact in General. Julia's Termux runtime already
-# depends on zlib, so expose the installed Termux products through a tiny
-# artifact-shaped directory instead of building or bundling another copy.
-mkdir -p "$ZLIB_ARTIFACT/lib"
-for product in libz.so libz.so.1; do
-	[ -e "$TERMUX_PREFIX/lib/$product" ] || {
-		echo "Termux zlib is missing $TERMUX_PREFIX/lib/$product" >&2
-		exit 5
-	}
-	ln -sfn "$TERMUX_PREFIX/lib/$product" "$ZLIB_ARTIFACT/lib/$product"
-done
-
 mkdir -p "$(dirname "$OVERRIDES")"
 if [ -f "$OVERRIDES" ]; then
 	if grep -Fq '[f5851436-0d7a-5f13-b9de-f02708fd171a]' "$OVERRIDES"; then
@@ -157,26 +143,12 @@ oneTBB = "$INSTALLED_ONETBB"
 EOF
 fi
 
-if grep -Fq '[83775a58-1f1d-513f-b197-d71354ab007a]' "$OVERRIDES"; then
-	grep -Fq "Zlib = \"$INSTALLED_ZLIB\"" "$OVERRIDES" || {
-		echo "conflicting Zlib_jll override already exists in $OVERRIDES" >&2
-		exit 6
-	}
-else
-	cat >> "$OVERRIDES" <<EOF
-
-[83775a58-1f1d-513f-b197-d71354ab007a]
-Zlib = "$INSTALLED_ZLIB"
-EOF
-fi
-
 mkdir -p "$PKG_PREFIX/share/julia/termux"
 cat > "$PKG_PREFIX/share/julia/termux/factory-support-v1" <<EOF
 TermuxRegistry: bundled bionic JLLWrappers fallback
 Pkg: fetch General automatically when only TermuxRegistry is installed
 FFTW: $FFTW_SHA256
 oneTBB: $ONETBB_SHA256
-Zlib_jll: Termux zlib through $INSTALLED_ZLIB
 EOF
 
 INSTALLED_SIZE="$(du -sk "$WORK/root/data" | awk '{print $1}')"

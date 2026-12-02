@@ -22,7 +22,7 @@ therefore fail the `Pkg.add` instead of being generated. It checks:
 - FiniteDiff's derivative, QuadGK integration, DataStructures stack operations,
   PrettyTables output, and a reproducible StableRNG stream.
 - CSV/Tables/CategoricalArrays data handling and a zlib compression round-trip
-  through the Termux-provided library exposed by `Zlib_jll`.
+  through Julia's standard-library `Zlib_jll` and Termux's system zlib.
 - Graphs path finding, Distances metrics, Interpolations, and one short
   BenchmarkTools trial.
 - The wider `device-smoke.sh` battery checks GMP/MPFR, zlib, libssh2,

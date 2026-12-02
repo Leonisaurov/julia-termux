@@ -75,9 +75,10 @@ csv_data = CSV.read(IOBuffer("city,population\nA,10\nB,20\n"), DataFrame)
 categories = CategoricalArrays.categorical(["north", "south", "north"])
 @assert length(CategoricalArrays.levels(categories)) == 2
 @assert count(==("north"), categories) == 2
-@assert isfile(Zlib_jll.libz)
 zlib_handle = Libdl.dlopen(Zlib_jll.libz)
 try
+	zlib_path = Libdl.dlpath(zlib_handle)
+	@assert isfile(zlib_path)
 	compress_bound = Libdl.dlsym(zlib_handle, :compressBound)
 	compress2 = Libdl.dlsym(zlib_handle, :compress2)
 	uncompress = Libdl.dlsym(zlib_handle, :uncompress)
@@ -99,7 +100,7 @@ end
 io = IOBuffer()
 PrettyTables.pretty_table(io, csv_data)
 @assert occursin("population", String(take!(io)))
-println("PASS: CSV, Tables, CategoricalArrays, PrettyTables, and Termux zlib JLL override")
+println("PASS: CSV, Tables, CategoricalArrays, PrettyTables, and Termux system zlib")
 
 rng_a = StableRNGs.StableRNG(1234)
 rng_b = StableRNGs.StableRNG(1234)
