@@ -4,7 +4,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-source "$ROOT/support/termux/zlib-bionic.sh"
 DEB="${1:-}"
 [ -n "$DEB" ] && [ -f "$DEB" ] || {
 	echo "usage: $0 PATH/TO/julia_aarch64.deb" >&2
@@ -37,8 +36,8 @@ ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/fftw-bionic"
 INSTALLED_ARTIFACT="$TERMUX_PREFIX/share/julia/termux/artifacts/fftw-bionic"
 ONETBB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
 INSTALLED_ONETBB="$TERMUX_PREFIX/share/julia/termux/artifacts/onetbb-bionic"
-ZLIB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/$ZLIB_BIONIC_ARTIFACT_DIR"
-INSTALLED_ZLIB="$TERMUX_PREFIX/share/julia/termux/artifacts/$ZLIB_BIONIC_ARTIFACT_DIR"
+ZLIB_ARTIFACT="$PKG_PREFIX/share/julia/termux/artifacts/zlib-bionic"
+INSTALLED_ZLIB="$TERMUX_PREFIX/share/julia/termux/artifacts/zlib-bionic"
 OVERRIDES="$PKG_PREFIX/share/julia/artifacts/Overrides.toml"
 CONTROL="$WORK/root/DEBIAN/control"
 
@@ -169,23 +168,6 @@ else
 [83775a58-1f1d-513f-b197-d71354ab007a]
 Zlib = "$INSTALLED_ZLIB"
 EOF
-fi
-
-# The Android host does not match Zlib_jll's upstream glibc artifact selector.
-# The Bionic JLLWrappers fallback uses the aarch64-linux-gnu wrapper, whose
-# artifact tree hash is pinned here; a hash-level redirect works even if that
-# wrapper does not pass Zlib_jll's UUID into the artifact lookup.
-if grep -Fq "$ZLIB_BIONIC_TREE_SHA1 = \"$INSTALLED_ZLIB\"" "$OVERRIDES"; then
-	:
-elif grep -Fq "$ZLIB_BIONIC_TREE_SHA1 = " "$OVERRIDES"; then
-	echo "conflicting Zlib_jll artifact hash override already exists in $OVERRIDES" >&2
-	exit 6
-else
-	{
-		printf '%s = "%s"\n\n' "$ZLIB_BIONIC_TREE_SHA1" "$INSTALLED_ZLIB"
-		cat "$OVERRIDES"
-	} > "$WORK/Overrides.toml"
-	mv "$WORK/Overrides.toml" "$OVERRIDES"
 fi
 
 mkdir -p "$PKG_PREFIX/share/julia/termux"

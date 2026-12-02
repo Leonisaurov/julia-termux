@@ -24,11 +24,8 @@ removed from the base package.
   including pure Julia packages such as Tables that have no Bionic artifact
   mapping of their own. An unrelated package add does not fetch that sidecar.
 - `inject-termux-defaults.sh` exposes Termux's installed `zlib` through an
-  artifact-shaped symlink for `Zlib_jll`. Its override includes the pinned
-  aarch64 glibc tree hash used by the Bionic wrapper fallback, because an
-  Overrides.toml name mapping alone cannot select an artifact for a platform
-  absent upstream. The base `.deb` retains only this runtime-library override;
-  FFTW and oneTBB remain on-demand native artifacts.
+  artifact-shaped symlink for `Zlib_jll`. The base `.deb` retains only that
+  runtime-library override; FFTW and oneTBB remain on-demand native artifacts.
 - The base retains Pkg, the Bionic-aware `JLLWrappers`, and `Preferences`
   sources/caches. FFTW, oneTBB, and the remaining optional JLL stack arrive on
   demand from their library and cache releases.

@@ -75,7 +75,6 @@ csv_data = CSV.read(IOBuffer("city,population\nA,10\nB,20\n"), DataFrame)
 categories = CategoricalArrays.categorical(["north", "south", "north"])
 @assert length(CategoricalArrays.levels(categories)) == 2
 @assert count(==("north"), categories) == 2
-println("Zlib_jll product path: ", repr(Zlib_jll.libz))
 @assert isfile(Zlib_jll.libz)
 zlib_handle = Libdl.dlopen(Zlib_jll.libz)
 try
