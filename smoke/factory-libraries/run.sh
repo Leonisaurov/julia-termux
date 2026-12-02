@@ -62,7 +62,9 @@ include(joinpath(dirname(ENV["TERMUX_FACTORY_ACCEPTANCE"]), "FactorySet.jl"))
 Pkg.activate(ENV["TERMUX_FACTORY_BOOTSTRAP_PROJECT"])
 FactoryLibrarySet.add!(names=["Tables"])
 using Tables
-@assert Tables.istable(typeof((a=1, b=2)))
+table_rows = [(a=1, b=2)]
+@assert Tables.istable(typeof(table_rows))
+@assert first(Tables.rows(table_rows)) == table_rows[1]
 Pkg.activate(ENV["TERMUX_FACTORY_PROJECT"])
 FactoryLibrarySet.assert_project()
 FactoryLibrarySet.add!()
