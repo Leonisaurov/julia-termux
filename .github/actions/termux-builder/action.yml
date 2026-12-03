@@ -248,10 +248,38 @@ runs:
         for t in curl df python3 sed; do
           cp "$(command -v "$t")" "$HOSTBIN/$t"
         done
+        case "$ARCH" in
+          arm) host_qemu=qemu-arm-static ;;
+          i686) host_qemu=qemu-i386-static ;;
+          *) host_qemu= ;;
+        esac
+        if [ -n "$host_qemu" ]; then
+          cp "$(command -v "$host_qemu")" "$HOSTBIN/$host_qemu"
+        fi
         "$HOSTBIN/curl" --version | head -1
         # LD_PRELOAD stays out of GITHUB_ENV: preloading a bionic library into the
         # runner's own glibc tools makes every command print an ld.so error.  Steps that
         # run Termux binaries source this file instead.
+        proxy_port=18765
+        "$HOSTBIN/python3" "$GITHUB_WORKSPACE/.github/scripts/termux-connect-proxy.py" \
+          --port "$proxy_port" > "$RUNNER_TEMP/termux-connect-proxy.log" 2>&1 &
+        proxy_pid=$!
+        proxy_ready=0
+        for _ in {1..50}; do
+          if "$HOSTBIN/python3" -c 'import socket; s=socket.create_connection(("127.0.0.1", 18765), 1); s.close()' \
+            >/dev/null 2>&1; then
+            proxy_ready=1
+            break
+          fi
+          sleep 0.1
+        done
+        [ "$proxy_ready" -eq 1 ] && kill -0 "$proxy_pid" || {
+          cat "$RUNNER_TEMP/termux-connect-proxy.log" >&2
+          echo "host CONNECT proxy did not start" >&2
+          exit 1
+        }
+        proxy_url="http://127.0.0.1:$proxy_port"
+        echo "TERMUX_BUILDER_PROXY_PID=$proxy_pid" >> "$GITHUB_ENV"
         cat > "$HOME/.termux-builder-env.sh" <<EOF
         export TERMUX_BUILDER_ROOT=$ROOT
         export TERMUX_BUILDER_HOSTBIN=$HOSTBIN
@@ -262,6 +290,9 @@ runs:
         export TERMUX_PREFIX=$ROOT
         export TERMUX_BASE_DIR=$ROOT
         export TERMUX_ANDROID_HOME=/data/data/com.termux/files/home
+        export http_proxy=$proxy_url
+        export https_proxy=$proxy_url
+        export HTTPS_PROXY=$proxy_url
         # Standalone Bionic processes normally inherit these from Android init.
         # The CI rootfs runs under a Linux kernel, so provide the paths Android's
         # libc expects even when its timezone data is absent from the minimal image.
@@ -304,33 +335,13 @@ runs:
         done
         exit "$fail"
 
-    - name: Give the prefix a curl that can resolve names
+    - name: Route prefix curl through the host resolver
       shell: bash
       run: |
         set -euo pipefail
-        ROOT=/data/data/com.termux/files/usr
         set -o allexport; . "$HOME/.termux-builder-env.sh"; set +o allexport
-        # Every byte the build pulls comes through this name: termux_download()
-        # fetches the Julia tarball with `curl` (scripts/build/termux_download.sh:55)
-        # and Julia's own deps/*.mk fetches LLVM 18.1.7, libuv, utf8proc, dSFMT,
-        # libwhich and libblastrampoline the same way.  In the prefix environment
-        # that is bionic's curl, and bionic has no resolver on these runners (run
-        # 37782123436).  Shadow it with the runner's own binary, which is only
-        # reachable from a path libtermux-exec does not rewrite and whose
-        # LD_PRELOAD must be absent, and keep the real one as the fallback.
-        if [ ! -e "$ROOT/bin/curl.bionic" ]; then
-          mv "$ROOT/bin/curl" "$ROOT/bin/curl.bionic"
-        fi
-        cat > "$ROOT/bin/curl" <<'SHIM'
-        #!/data/data/com.termux/files/usr/bin/sh
-        if [ -n "${TERMUX_BUILDER_HOSTBIN:-}" ] && [ -x "$TERMUX_BUILDER_HOSTBIN/curl" ]; then
-          unset LD_PRELOAD LD_LIBRARY_PATH
-          exec "$TERMUX_BUILDER_HOSTBIN/curl" "$@"
-        fi
-        exec /data/data/com.termux/files/usr/bin/curl.bionic "$@"
-        SHIM
-        chmod 755 "$ROOT/bin/curl"
-        # Prove it here, in a two-minute job, rather than an hour into a compile.
+        # Keep Termux's Bionic curl; the loopback CONNECT proxy resolves upstream
+        # hosts with runner DNS without launching glibc curl from a Bionic shell.
         curl --version | head -1
         curl --fail --silent --show-error --max-time 60 --range 0-0 \
           -o /dev/null https://github.com/JuliaLang/julia/releases/download/v1.12.6/julia-1.12.6.tar.gz

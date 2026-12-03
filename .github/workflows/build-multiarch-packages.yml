@@ -123,8 +123,8 @@ jobs:
           SH
             chmod 755 "$path"
           }
-          # The Bionic sed and curl crash under libtermux-exec on x86 runners.
-          # Host copies also keep build helper behavior independent of target ABI.
+          # Bionic sed crashes under libtermux-exec on x86 runners. Keep the host
+          # curl out of Bionic processes; it is reached through the loopback proxy.
           install_host_wrapper sed
           if [ "$ARCH" = arm ] || [ "$ARCH" = i686 ]; then
             # Python scripts in Julia's build are architecture independent; use
@@ -145,8 +145,8 @@ jobs:
           export REHEARSAL_LIBS_OUT="$RUNNER_TEMP/symlinked-libs.txt"
           export ANDROID_ROOT=/system ANDROID_DATA=/data
           case "$ARCH" in
-            arm) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-arm-static ;;
-            i686) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-i386-static ;;
+            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
+            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
           esac
           bash scripts/rehearse-recipe.sh "$PKG"
 
@@ -199,8 +199,8 @@ jobs:
           set -uo pipefail
           . "$TERMUX_BUILDER_ENV"
           case "$ARCH" in
-            arm) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-arm-static ;;
-            i686) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-i386-static ;;
+            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
+            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
           esac
           cd "$RUNNER_TEMP/tp"
           mkdir -p "$GITHUB_WORKSPACE/output"
@@ -224,8 +224,8 @@ jobs:
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
           case "$ARCH" in
-            arm) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-arm-static ;;
-            i686) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-i386-static ;;
+            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
+            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
           esac
           deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
           [[ -n "$deb" ]] || { echo "no Julia .deb was produced for $ARCH" >&2; exit 2; }
@@ -322,6 +322,15 @@ jobs:
           path: bundle
           if-no-files-found: error
           retention-days: 14
+
+      - name: Stop the host download proxy
+        if: always()
+        shell: bash
+        run: |
+          set -u
+          if [ -n "${TERMUX_BUILDER_PROXY_PID:-}" ] && kill -0 "$TERMUX_BUILDER_PROXY_PID" 2>/dev/null; then
+            kill "$TERMUX_BUILDER_PROXY_PID" || true
+          fi
 
   android-emulator:
     name: Final native Android x86_64 package smoke
