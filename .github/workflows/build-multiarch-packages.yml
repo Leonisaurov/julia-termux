@@ -105,23 +105,34 @@ jobs:
           recipe: ${{ env.RECIPE }}
           packages: bsdtar
 
-      - name: Use host Python for architecture independent build helpers
-        if: matrix.arch == 'arm' || matrix.arch == 'i686'
+      - name: Use host helpers for architecture independent build steps
         shell: bash
         run: |
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
-          for name in python python3; do
+          install_host_wrapper() {
+            name=$1
             path="$PREFIX/bin/$name"
             if [ -e "$path" ] || [ -L "$path" ]; then mv "$path" "$path.termux"; fi
             cat > "$path" <<'SH'
           #!/data/data/com.termux/files/usr/bin/sh
-          unset LD_PRELOAD
-          exec /usr/bin/python3 "$@"
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          tool=${0##*/}
+          [ "$tool" != python ] || tool=python3
+          exec "$TERMUX_BUILDER_HOSTBIN/$tool" "$@"
           SH
             chmod 755 "$path"
-          done
-          python3 -c 'import platform; assert platform.system() == "Linux"; print("Build helper Python:", platform.python_version())'
+          }
+          # The Bionic sed and curl crash under libtermux-exec on x86 runners.
+          # Host copies also keep build helper behavior independent of target ABI.
+          install_host_wrapper sed
+          if [ "$ARCH" = arm ] || [ "$ARCH" = i686 ]; then
+            # Python scripts in Julia's build are architecture independent; use
+            # the host interpreter because the 32-bit compatibility Python crashes.
+            for name in python python3; do install_host_wrapper "$name"; done
+            python3 -c 'import platform; assert platform.system() == "Linux"; print("Build helper Python:", platform.python_version())'
+          fi
+          sed --version | head -n 1
 
       - name: Run the no-compile recipe gate for this ABI
         shell: bash

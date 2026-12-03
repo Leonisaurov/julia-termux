@@ -219,7 +219,8 @@ runs:
         while read -r pkg; do
           [ -n "$pkg" ] || continue
           if dpkg -s "$pkg" > /dev/null 2>&1; then
-            printf 'OK    %s %s\n' "$pkg" "$(dpkg -s "$pkg" | sed -n 's/^Version: //p')"
+          version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)
+          printf 'OK    %s %s\n' "$pkg" "$version"
           else
             printf 'FAIL  %s is not installed in the prefix\n' "$pkg"
             fail=1
@@ -244,7 +245,7 @@ runs:
         # and with them the host's resolver.
         HOSTBIN="$HOME/.termux-builder-hostbin"
         mkdir -p "$HOSTBIN"
-        for t in curl df; do
+        for t in curl df python3 sed; do
           cp "$(command -v "$t")" "$HOSTBIN/$t"
         done
         "$HOSTBIN/curl" --version | head -1
@@ -323,7 +324,7 @@ runs:
         cat > "$ROOT/bin/curl" <<'SHIM'
         #!/data/data/com.termux/files/usr/bin/sh
         if [ -n "${TERMUX_BUILDER_HOSTBIN:-}" ] && [ -x "$TERMUX_BUILDER_HOSTBIN/curl" ]; then
-          unset LD_PRELOAD
+          unset LD_PRELOAD LD_LIBRARY_PATH
           exec "$TERMUX_BUILDER_HOSTBIN/curl" "$@"
         fi
         exec /data/data/com.termux/files/usr/bin/curl.bionic "$@"
