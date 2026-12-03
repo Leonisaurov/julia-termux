@@ -1,10 +1,17 @@
 name: Build Julia Termux executable packages by ABI
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      rootfs_run_id:
+        description: Reuse a successful four-ABI preflight run, or leave blank to run it now
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: julia-multiarch-packages-${{ github.ref }}
@@ -12,6 +19,7 @@ concurrency:
 
 jobs:
   bionic-preflight:
+    if: ${{ inputs.rootfs_run_id == '' }}
     uses: ./.github/workflows/probe-multiarch-bionic.yml
     permissions:
       contents: read
@@ -19,6 +27,7 @@ jobs:
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
+    if: ${{ always() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
@@ -46,6 +55,8 @@ jobs:
         with:
           name: termux-bionic-rootfs-${{ matrix.arch }}
           path: ${{ runner.temp }}/bionic-rootfs
+          run-id: ${{ inputs.rootfs_run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify the rootfs and native runner capability
         id: rootfs
@@ -114,6 +125,7 @@ jobs:
           restore-keys: |
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
+            julia-deb-v2-${{ matrix.arch }}-3c2d3de9cf7bc60bc5cb1908d50a8d2981b867f029fb61dc243a75b3f471860f-
 
       - name: Repackage the cache hit with the current juliac launcher
         if: steps.cache.outputs.cache-matched-key != ''
