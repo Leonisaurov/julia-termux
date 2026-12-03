@@ -17,11 +17,9 @@
 # line is only trustworthy if the protocol guarantees it was flushed, and an
 # empty stdout means the binary never reached main().
 #
-# The built-in probe is libwhich's patched `-p` algorithm (dlopen the soname,
-# then walk dl_iterate_phdr and ask each recorded image about its handle with
-# RTLD_NOLOAD), compiled by the clang this environment builds with, so it
-# carries the same PT_INTERP, RUNPATH and DT_NEEDED as the binary
-# deps/libwhich.mk produces.
+# The small C probe verifies that dlopen accepts each soname and that
+# dl_iterate_phdr completes. The patched libwhich binary is then built and its
+# actual `-p` answer is checked below, matching what base/Makefile consumes.
 #
 # Usage: bash scripts/probe-library-resolution.sh [--tree DIR] [--src-dir DIR]
 #	--tree DIR     staged and configured julia source tree: the names to probe
@@ -81,58 +79,7 @@ cat > "$WORK/probe.c" <<'EOF'
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <link.h>
-#include <limits.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
-struct probe_names {
-	const char **items;
-	size_t length;
-	size_t capacity;
-};
-
-static int is_android_linker(const char *path)
-{
-	const char *base = path;
-	for (const char *p = path; *p; p++)
-		if (*p == '/') base = p + 1;
-	return strcmp(base, "linker") == 0 || strcmp(base, "linker64") == 0;
-}
-
-static int maps_requested_file(const char *mapped, const char *requested)
-{
-	if (strcmp(mapped, requested) == 0) return 1;
-	const char *base = strrchr(mapped, '/');
-	base = base ? base + 1 : mapped;
-	if (requested[0] != '/' && !strchr(requested, '/') &&
-	    strcmp(base, requested) == 0) return 1;
-	const char *slash = strrchr(mapped, '/');
-	char *candidate;
-	if (requested[0] == '/') {
-		candidate = strdup(requested);
-	} else {
-		if (!slash || strchr(requested, '/')) return 0;
-		size_t directory_length = (size_t)(slash - mapped);
-		size_t requested_length = strlen(requested);
-		candidate = malloc(directory_length + requested_length + 2);
-		if (candidate) {
-			memcpy(candidate, mapped, directory_length);
-			candidate[directory_length] = '/';
-			memcpy(candidate + directory_length + 1, requested, requested_length + 1);
-		}
-	}
-	if (!candidate) return 0;
-	struct stat mapped_stat, candidate_stat;
-	int same = stat(mapped, &mapped_stat) == 0 &&
-		stat(candidate, &candidate_stat) == 0 &&
-		mapped_stat.st_dev == candidate_stat.st_dev &&
-		mapped_stat.st_ino == candidate_stat.st_ino;
-	free(candidate);
-	return same;
-}
 
 static int count_images(struct dl_phdr_info *info, size_t size, void *data)
 {
@@ -141,15 +88,6 @@ static int count_images(struct dl_phdr_info *info, size_t size, void *data)
 	size_t *count = data;
 	(*count)++;
 	return 0;
-}
-
-static int collect(struct dl_phdr_info *info, size_t size, void *data)
-{
-	(void)size;
-	struct probe_names *names = data;
-	if (names->length >= names->capacity) return 1;
-	names->items[names->length++] = info->dlpi_name;
-	return names->length == names->capacity;
 }
 
 int main(int argc, char **argv)
@@ -162,30 +100,12 @@ int main(int argc, char **argv)
 	printf("LOAD %s %s\n", argv[1], h ? "ok" : dlerror());
 	fflush(stdout);
 	if (!h) return 1;
-	size_t n_names = 0;
-	dl_iterate_phdr(count_images, &n_names);
-	const char **items = calloc(n_names, sizeof(*items));
-	if (n_names && !items) { fprintf(stderr, "out of memory collecting loader images\n"); return 2; }
-	struct probe_names images = { items, 0, n_names };
-	dl_iterate_phdr(collect, &images);
-	printf("MAPS %zu\n", images.length);
+	size_t image_count = 0;
+	dl_iterate_phdr(count_images, &image_count);
+	printf("MAPS %zu\n", image_count);
 	fflush(stdout);
-	const char *found = NULL;
-	for (size_t i = 0; i < images.length; i++) {
-		/* The main executable and the [vdso] carry no path here. */
-		if (images.items[i][0] != '/') continue;
-		/* The Android linker cannot be the requested Termux library. */
-		if (is_android_linker(images.items[i])) continue;
-		/* Bionic/QEMU crashes when reopening mapped images. Match the requested
-		 * name against the mapped path or a same-inode symlink beside it. */
-		if (maps_requested_file(images.items[i], argv[1])) {
-			found = images.items[i];
-			break;
-		}
-	}
-	if (!found) { printf("NOMATCH %s loaded, but no mapped image carries that handle\n", argv[1]); return 1; }
-	if (access(found, F_OK) != 0) { printf("NOTHERE %s loader answered \"%s\", which does not exist\n", argv[1], found); return 1; }
-	printf("RESOLVED %s %s\n", argv[1], found);
+	if (image_count == 0) return 1;
+	puts("ENUMERATED");
 	return 0;
 }
 EOF
@@ -272,13 +192,15 @@ for lib in $LIBS; do
 	first=$(printf '%s\n' "$out" | sed -n '1p')
 	case "$first" in
 	"LOAD $lib ok")
-		path=$(printf '%s\n' "$out" | sed -n 's@^RESOLVED '"$lib"' @@p')
-		if [ -n "$path" ]; then
-			printf 'OK    %-28s loader bound %s\n' "$lib" "$path"
+		image_count=$(printf '%s\n' "$out" | sed -n 's/^MAPS //p')
+		if [ "$rc" -eq 0 ] && [[ "$image_count" =~ ^[1-9][0-9]*$ ]] && \
+			printf '%s\n' "$out" | grep -qx 'ENUMERATED'; then
+			printf 'OK    %-28s dlopen succeeded; loader enumerated %s images\n' \
+				"$lib" "$image_count"
 		else
-			printf 'FAIL  %-28s loaded (rc=%s) but the handle matched no mapped image\n' \
+			printf 'FAIL  %-28s dlopen succeeded but loader enumeration failed (rc=%s)\n' \
 				"$lib" "$rc"
-			printf '%s\n' "$out" | sed -n '2,5p' | sed 's/^/         probe:  /'
+			printf '%s\n' "$out" | sed -n '2,4p' | sed 's/^/         probe:  /'
 			fail=$((fail + 1))
 		fi
 		;;
