@@ -37,13 +37,16 @@ description: Use when building, validating, or publishing Julia Termux factory p
 - Publica sólo el artefacto de un run exitoso y ya verificado. El nombre de tag,
   sidecar URL/SHA, catálogo Termux, workflow, release notes y docs deben
   coincidir. Mantén la candidata como pre-release y no muevas `julia-latest`.
-- `expand-factory.yml` construye y sube artefactos; no publica releases. Tras un
-  build exitoso, ejecuta `Publish validated factory bundle from main` desde
-  `main` con el `source_run_id`, `artifact_name` (`julia-termux-factory-rN`) y
-  `release_tag` (`julia-bionic-factory-preview-YYYYMMDD-rN`). El publisher
-  valida el run, rama, workflow, artefacto, revisión y checksums; publica como
-  prerelease con el `GITHUB_TOKEN` nativo de `main`, fijado al SHA de origen, y
-  descarga todos los assets para volver a verificar sus hashes. No toca
+- `expand-factory.yml` construye y sube artefactos; la publicación corre desde
+  `main`. En `workflow_dispatch`, usa `release_tag`
+  (`julia-bionic-factory-preview-YYYYMMDD-rN`) y pon `publish=true` para que el
+  evento `workflow_run` inicie el publisher automáticamente al pasar la
+  aceptación. Con `publish=false`, el artefacto queda sin publicar; para
+  recuperarlo después, ejecuta `Publish validated factory bundle from main`
+  con `source_run_id`, `artifact_name` (`julia-termux-factory-rN`) y
+  `release_tag`. El publisher valida run, rama, workflow, artefacto, revisión y
+  checksums; usa el `GITHUB_TOKEN` nativo de `main`, fija la release al SHA de
+  origen y descarga todos los assets para verificar sus hashes. No toca
   `julia-latest`.
 - Las credenciales de la integración pueden crear un borrador de release, pero
   su subida de assets a `uploads.github.com` devuelve 401. El publisher desde

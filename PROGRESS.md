@@ -31,8 +31,10 @@ integró una única workflow de publicación en `main` por el PR #1 (`abbec261`)
 El publisher validó origen y checksums, subió el bundle con el `GITHUB_TOKEN`
 nativo de `main`, publicó r9 como prerelease y descargó los siete assets para
 comprobarlos (`47047290180`). Para próximas expansiones, `expand-factory.yml`
-solo genera artefactos; se despacha el publisher de `main` con el run ID,
-artifact name versionado y tag prerelease correspondiente.
+genera artefactos y, si se despacha con `publish=true`, el evento `workflow_run`
+publica automáticamente desde `main`. Con `publish=false`, el publisher de
+`main` también puede ejecutarse manualmente con run ID, artifact name versionado
+y tag prerelease correspondiente.
 
 La expansión pasó gate ARM64/Bionic, precompiló 70 dependencias en serie por
 debajo del límite de 2.5 GiB y cargó el conjunto desde un depot limpio con

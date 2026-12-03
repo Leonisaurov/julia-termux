@@ -1,7 +1,7 @@
 name: Expand Julia factory cache
 
 # Build artifacts only; publish successful runs with publish-factory-from-main.yml on main.
-run-name: Build factory cache for ${{ inputs.release_tag || 'julia-bionic-factory-preview-20261203-r10' }}
+run-name: ${{ inputs.publish && format('Publish factory candidate {0}', inputs.release_tag) || format('Build-only factory candidate {0}', inputs.release_tag || 'julia-bionic-factory-preview-20261203-r10') }}
 
 on:
   push:
@@ -34,6 +34,10 @@ on:
         type: string
         required: true
         default: julia-bionic-factory-preview-20261203-r10
+      publish:
+        description: "Publish from main automatically after the validated build succeeds"
+        type: boolean
+        default: false
 
 permissions:
   actions: read
