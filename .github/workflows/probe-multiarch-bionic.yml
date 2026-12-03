@@ -1,6 +1,7 @@
 name: Probe Termux Bionic userspaces with QEMU
 
 on:
+  workflow_call: {}
   push:
     branches: [codex/bionic-artifacts-20261130]
     paths:
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   bionic-userland-qemu:
     name: Termux ${{ matrix.arch }} Bionic userland
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -28,16 +29,20 @@ jobs:
       matrix:
         include:
           - arch: aarch64
+            runner: ubuntu-24.04-arm
             system_image: fixture
           - arch: arm
+            runner: ubuntu-24.04-arm
             system_image: arm64-v8a-28_r02.zip
             system_image_bytes: 426760297
             system_image_sha1: e209114dd0dfc2f4e0d328f5fd7367fec39ee1bd
           - arch: i686
+            runner: ubuntu-24.04
             system_image: x86-28_r04.zip
             system_image_bytes: 437320152
             system_image_sha1: ce03c42d80c0fc6dc47f6455dbee7aa275d02780
           - arch: x86_64
+            runner: ubuntu-24.04
             system_image: x86_64-28_r04.zip
             system_image_bytes: 564792723
             system_image_sha1: d47a85c8f4e9fd57df97814ad8884eeb0f3a0ef0
@@ -109,6 +114,32 @@ jobs:
             "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/rootfs" \
             "$RUNNER_TEMP/termux-system-rootfs-${ARCH}.tar.gz"
 
+      - name: Probe whether the runner kernel can execute this ABI natively
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          rootfs="$RUNNER_TEMP/rootfs"
+          prefix="$rootfs/data/data/com.termux/files/usr"
+          status="$RUNNER_TEMP/native-target-${ARCH}.txt"
+          case "$ARCH:$(uname -m)" in
+            aarch64:aarch64|arm:aarch64|i686:x86_64|x86_64:x86_64) ;;
+            *) echo "native=unavailable host=$(uname -m)" > "$status"; exit 0 ;;
+          esac
+          if [ ! -e /system ]; then sudo ln -s "$rootfs/system" /system; fi
+          export LD_LIBRARY_PATH="$prefix/lib"
+          if timeout --signal=TERM --kill-after=5s 30s "$prefix/bin/bash" --version > "$RUNNER_TEMP/native-bash.txt" 2>&1; then
+            actual_arch=$(timeout --signal=TERM --kill-after=5s 30s "$prefix/bin/dpkg" --print-architecture)
+            if [ "$actual_arch" = "$ARCH" ]; then
+              sed -n '1p' "$RUNNER_TEMP/native-bash.txt"
+              echo "native=pass host=$(uname -m) dpkg=$actual_arch" > "$status"
+              exit 0
+            fi
+          fi
+          echo "native=unavailable host=$(uname -m)" > "$status"
+          cat "$RUNNER_TEMP/native-bash.txt" 2>/dev/null || true
+          echo "runner kernel lacks direct $ARCH execution; QEMU user-mode remains validated"
+
       - name: Keep the verified system and minimal Termux rootfs for package builds
         uses: actions/upload-artifact@v4
         with:
@@ -116,5 +147,6 @@ jobs:
           path: |
             ${{ runner.temp }}/termux-system-rootfs-${{ matrix.arch }}.tar.gz
             ${{ runner.temp }}/termux-system-rootfs-${{ matrix.arch }}.tar.gz.sha256
+            ${{ runner.temp }}/native-target-${{ matrix.arch }}.txt
           if-no-files-found: error
           retention-days: 7

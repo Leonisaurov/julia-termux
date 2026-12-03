@@ -132,6 +132,61 @@ def image_path(root: Path, relative: str) -> Path:
     raise ValueError(f"too many symlinks resolving Android system file: {relative}")
 
 
+def mount_system_image(raw_image: Path, mountpoint: Path) -> tuple[bool, str | None]:
+    """Mount a raw ext4 image or the ext4 partition inside an Android GPT image."""
+    with raw_image.open("rb") as stream:
+        stream.seek(1024 + 0x38)
+        ext4_magic = stream.read(2)
+    print(f"system image: {raw_image.stat().st_size} bytes; ext4 magic at 1080: {ext4_magic.hex() or 'missing'}")
+    subprocess.run(["file", str(raw_image)], check=False)
+
+    mount_options = "ro,nosuid,nodev"
+    if ext4_magic == b"\x53\xef":
+        subprocess.run(
+            ["sudo", "mount", "-o", f"loop,{mount_options}", str(raw_image), str(mountpoint)],
+            check=True,
+        )
+        return True, None
+
+    # Current Google emulator SDK images are GPT disk images. The system ext4
+    # filesystem lives in a partition, so mounting the whole image reports a
+    # bad superblock even though the downloaded image is sound.
+    loop_device = subprocess.check_output(
+        ["sudo", "losetup", "--find", "--show", "--read-only", "--partscan", str(raw_image)],
+        text=True,
+    ).strip()
+    try:
+        subprocess.run(["sudo", "udevadm", "settle"], check=False, stdout=subprocess.DEVNULL)
+        block_devices = subprocess.check_output(
+            ["lsblk", "--noheadings", "--raw", "--paths", "--output", "NAME,TYPE", loop_device],
+            text=True,
+        )
+        partitions = [
+            line.split()[0]
+            for line in block_devices.splitlines()
+            if len(line.split()) == 2 and line.split()[1] == "part"
+        ]
+        for partition in partitions:
+            filesystem = subprocess.run(
+                ["sudo", "blkid", "-p", "-s", "TYPE", "-o", "value", partition],
+                check=False,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            if filesystem != "ext4":
+                continue
+            subprocess.run(
+                ["sudo", "mount", "-o", mount_options, partition, str(mountpoint)],
+                check=True,
+            )
+            print(f"mounted Android system partition: {partition}")
+            return True, loop_device
+        raise ValueError(f"no ext4 partition found in Android disk image {raw_image}")
+    except Exception:
+        subprocess.run(["sudo", "losetup", "--detach", loop_device], check=False)
+        raise
+
+
 def main() -> int:
     if len(sys.argv) != 4:
         print(f"usage: {sys.argv[0]} <system.img> <termux-arch> <rootfs.tar.gz>", file=sys.stderr)
@@ -161,20 +216,10 @@ def main() -> int:
         mountpoint.mkdir()
         (rootfs / "system/bin").mkdir(parents=True)
         (rootfs / f"system/{library_directory}").mkdir(parents=True)
-        with raw_image.open("rb") as stream:
-            stream.seek(1024 + 0x38)
-            ext4_magic = stream.read(2)
-        print(f"system image: {raw_image.stat().st_size} bytes; ext4 magic at 1080: {ext4_magic.hex() or 'missing'}")
-        subprocess.run(["file", str(raw_image)], check=False)
-        if ext4_magic != b"\x53\xef":
-            raise ValueError("Android system image is not an ext4 image after sparse expansion")
         mounted = False
+        loop_device = None
         try:
-            subprocess.run(
-                ["sudo", "mount", "-o", "loop,ro,nosuid,nodev", str(raw_image), str(mountpoint)],
-                check=True,
-            )
-            mounted = True
+            mounted, loop_device = mount_system_image(raw_image, mountpoint)
             for relative in image_paths:
                 source_relative = relative.removeprefix("system/")
                 source = image_path(mountpoint, source_relative)
@@ -192,6 +237,8 @@ def main() -> int:
         finally:
             if mounted:
                 subprocess.run(["sudo", "umount", str(mountpoint)], check=True)
+            if loop_device:
+                subprocess.run(["sudo", "losetup", "--detach", loop_device], check=True)
 
     print(f"PASS  extracted {arch} Bionic system runtime: {output_archive}")
     return 0
