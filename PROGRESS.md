@@ -1571,3 +1571,7 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   shell pasa; el gate local de receta no pudo correr en este Cloud porque no
   existe el prefijo Termux bajo `/data/data/com.termux/files/usr`. El mismo gate
   correrá dentro del job rootfs antes de que el emulador pueda arrancar.
+- El primer dispatch llegó al gate QEMU y falló antes de ejecutar el binario:
+  Ubuntu 24.04 no instaló `qemu-aarch64` con `qemu-user-static`. Cambié la
+  dependencia a `qemu-user`, que expone el ejecutable invocado, y volví a
+  despachar la cadena para validar antes de Android.

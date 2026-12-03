@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static binfmt-support
+          sudo apt-get install -y -qq qemu-user
           sudo tar -xzf ci-probe-rootfs.tar.gz -C /
           sudo chmod -R a+rX /system /data
           qemu-aarch64 --version | head -1
