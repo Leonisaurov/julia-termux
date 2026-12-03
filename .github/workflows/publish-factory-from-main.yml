@@ -1,0 +1,244 @@
+name: Publish validated factory bundle from main
+run-name: Publish ${{ inputs.release_tag || 'factory workflow validation' }}
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-factory-from-main.yml'
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful Expand Julia factory cache run ID
+        type: string
+        required: true
+      artifact_name:
+        description: Exact validated artifact name from that run
+        type: string
+        required: true
+      release_tag:
+        description: Dated Bionic prerelease tag, for example julia-bionic-factory-preview-20261202-r9
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-release-${{ inputs.release_tag || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  lint:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Lint publisher workflow
+        shell: bash
+        env:
+          TMPDIR: ${{ runner.temp }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/lint-workflows.sh .github/workflows/publish-factory-from-main.yml
+          git diff --check "$BASE_SHA...$HEAD_SHA"
+
+  publish:
+    if: github.event_name == 'workflow_dispatch'
+    name: Upload and verify the validated release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Validate source run and artifact
+        id: source
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          GH_REF: ${{ github.ref }}
+          RUN_ID: ${{ inputs.source_run_id }}
+          ARTIFACT_NAME: ${{ inputs.artifact_name }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$GH_REF" == refs/heads/main ]] || { echo "dispatch this workflow from main" >&2; exit 2; }
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "invalid source_run_id" >&2; exit 2; }
+          [[ "$ARTIFACT_NAME" =~ ^julia-termux-factory-(r[0-9]+)$ ]] || {
+            echo "invalid factory artifact name" >&2
+            exit 2
+          }
+          artifact_revision="${BASH_REMATCH[1]}"
+          [[ "$RELEASE_TAG" =~ ^julia-bionic-factory-preview-[0-9]{8}-(r[0-9]+)$ ]] || {
+            echo "release_tag must be a dated Bionic prerelease tag" >&2
+            exit 2
+          }
+          [[ "${BASH_REMATCH[1]}" == "$artifact_revision" ]] || {
+            echo "artifact revision and release tag do not match" >&2
+            exit 2
+          }
+
+          run_json="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")"
+          [[ "$(jq -r '.conclusion' <<<"$run_json")" == success ]] || {
+            echo "source workflow run did not succeed" >&2
+            exit 3
+          }
+          [[ "$(jq -r '.path' <<<"$run_json")" == .github/workflows/expand-factory.yml ]] || {
+            echo "source run did not use expand-factory.yml" >&2
+            exit 3
+          }
+          [[ "$(jq -r '.head_branch' <<<"$run_json")" == codex/bionic-artifacts-20261130 ]] || {
+            echo "source run is from an unexpected branch" >&2
+            exit 3
+          }
+          [[ "$(jq -r '.event' <<<"$run_json")" != pull_request ]] || {
+            echo "pull request runs cannot be published" >&2
+            exit 3
+          }
+          source_sha="$(jq -r '.head_sha' <<<"$run_json")"
+          [[ "$source_sha" =~ ^[0-9a-f]{40}$ ]] || { echo "invalid source commit SHA" >&2; exit 3; }
+
+          artifacts="$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/artifacts?per_page=100")"
+          jq -e --arg name "$ARTIFACT_NAME" \
+            '.artifacts[] | select(.name == $name and .expired == false)' \
+            <<<"$artifacts" >/dev/null || {
+            echo "source run has no live artifact named $ARTIFACT_NAME" >&2
+            exit 3
+          }
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "Validated run $RUN_ID, artifact $ARTIFACT_NAME, commit $source_sha"
+
+      - name: Download validated artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.source_run_id }}
+          repository: ${{ github.repository }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: bundle
+
+      - name: Verify checksums and prepare release notes
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          cd bundle
+          test -s SHA256SUMS.txt
+          test -s julia_1.12.6_aarch64.deb
+          test -s julia-bionic-factory-cache-v1.12.6.tar.gz
+          test -s julia-bionic-factory-cache-v1.12.6.tar.gz.sha256
+          test -s julia-termux-aarch64.tar.gz
+          packages=(julia-*.pkg.tar.xz)
+          [[ "${#packages[@]}" -eq 1 && -s "${packages[0]}" ]] || {
+            echo "expected exactly one pacman package" >&2
+            exit 4
+          }
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<EOF
+          Built from successful cache-expansion run $RUN_ID at $SOURCE_SHA.
+          The Julia/LLVM runtime was reused; no Julia or LLVM source rebuild was run.
+          The 22 pinned factory roots passed functional and strict cache-only
+          acceptance on an ARM64 Bionic rootfs.
+
+          Install the Termux native dependencies and Julia package:
+
+              pkg update
+              pkg install libtbb 7zip libgit2 libopenblas suitesparse
+              sha256sum -c SHA256SUMS.txt
+              apt install ./julia_1.12.6_aarch64.deb
+
+          This is a prerelease candidate ($RELEASE_TAG), not stable julia-latest.
+          CI uses a Termux/Bionic rootfs on ARM64, not an Android emulator.
+          EOF
+
+      - name: Upload assets and publish as prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          cd bundle
+          package=(julia-*.pkg.tar.xz)
+          assets=(
+            julia_1.12.6_aarch64.deb
+            "${package[0]}"
+            julia-bionic-factory-cache-v1.12.6.tar.gz
+            julia-bionic-factory-cache-v1.12.6.tar.gz.sha256
+            julia-termux-aarch64.tar.gz
+            SHA256SUMS.txt
+            notes.md
+          )
+          release_json="$(gh release view "$RELEASE_TAG" --json tagName,targetCommitish,isPrerelease 2>/dev/null || true)"
+          if [[ -n "$release_json" ]]; then
+            [[ "$(jq -r '.tagName' <<<"$release_json")" == "$RELEASE_TAG" ]] || {
+              echo "existing release tag does not match" >&2
+              exit 5
+            }
+            [[ "$(jq -r '.targetCommitish' <<<"$release_json")" == "$SOURCE_SHA" ]] || {
+              echo "existing release points at a different commit; refusing to retarget it" >&2
+              exit 5
+            }
+            [[ "$(jq -r '.isPrerelease' <<<"$release_json")" == true ]] || {
+              echo "existing release is not a prerelease; refusing to modify it" >&2
+              exit 5
+            }
+          else
+            gh release create "$RELEASE_TAG" --target "$SOURCE_SHA" --draft --prerelease \
+              --title "Julia 1.12.6 for Termux (aarch64) — factory ${RELEASE_TAG##*-}" \
+              --notes-file notes.md
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease \
+            --title "Julia 1.12.6 for Termux (aarch64) — factory ${RELEASE_TAG##*-}" \
+            --notes-file notes.md
+
+      - name: Verify public release and download every asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")"
+          jq -e --arg sha "$SOURCE_SHA" \
+            '.draft == false and .prerelease == true and .target_commitish == $sha' \
+            <<<"$release_json" >/dev/null
+          jq -e '
+            ([.assets[].name] | sort) == ([
+              "SHA256SUMS.txt",
+              "julia-bionic-factory-cache-v1.12.6.tar.gz",
+              "julia-bionic-factory-cache-v1.12.6.tar.gz.sha256",
+              "julia-1.12.6-0-aarch64.pkg.tar.xz",
+              "julia-termux-aarch64.tar.gz",
+              "julia_1.12.6_aarch64.deb",
+              "notes.md"
+            ] | sort)
+          ' <<<"$release_json" >/dev/null
+          verify_dir="$RUNNER_TEMP/factory-release-download"
+          mkdir -p "$verify_dir"
+          gh release download "$RELEASE_TAG" --dir "$verify_dir"
+          cd "$verify_dir"
+          sha256sum -c SHA256SUMS.txt
+          for asset in julia_1.12.6_aarch64.deb julia-1.12.6-0-aarch64.pkg.tar.xz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz \
+            julia-bionic-factory-cache-v1.12.6.tar.gz.sha256 \
+            julia-termux-aarch64.tar.gz SHA256SUMS.txt notes.md; do
+            test -s "$asset"
+          done
+          echo "RELEASE DOWNLOADS: PASS ($RELEASE_TAG -> $SOURCE_SHA)"
