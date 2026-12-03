@@ -13,15 +13,13 @@
 # Termux clang's triple `aarch64-unknown-linux-android24` mangled into
 # `aarch64-unknown-linux-gnu24` by the patch that tried to fix this one layer too low.
 #
-# So the question is not "does this string look like a linux triplet" - a hand
-# written expectation is what let the previous answer be wrong.  The question make
-# can answer is: does the value it is about to embed survive a round trip through
-# the same grammar (contrib/normalize_triplet.py) that
-# base/binaryplatforms.jl's triplet_regex implements?
+# A normalised GNU triplet is checked by round trip through the source helper.
+# For this package, the recipe passes an explicit Android/Bionic triplet to make;
+# the build's patched Julia parser and its `HostPlatform()` smoke validate it.
 #
 # Usage: bash scripts/embedded-triplet.sh <staged and configured julia tree>
 #   stdout  the triplet on one line, when it is valid
-#   stderr  the compiler triple, the embedded value and the round trip, always
+#   stderr  the compiler triple and embedded value; generic triplets also show a round trip
 # Exits 2 if the tree is not configured or make refuses to parse it, 1 if the value
 # is empty or does not round trip, 0 otherwise.  A caller must never read "no
 # output" as "nothing to check".
@@ -43,15 +41,26 @@ trap cleanup EXIT
 	# Report the inputs and the output of the assignment Make.inc really makes.
 	echo '$(info MACHINE $(BUILD_MACHINE))'
 	echo '$(info TRIPLET $(BB_TRIPLET_LIBGFORTRAN_CXXABI))'
-	# Re-feed the embedded value to Julia's own normaliser, with Julia's own
-	# $(PYTHON) and $(invoke_python) wrapper: an accepted-and-unchanged answer is
-	# what binaryplatforms.jl needs to parse.
+# The Termux recipe supplies the canonical Bionic triplet on make's command
+# line. When present, report it verbatim; the Julia build itself validates it
+# by parsing HostPlatform while generating the sysimage. The upstream generic
+# normaliser intentionally maps Android to GNU for ArtifactHub, so it is not a
+# round-trip validator for this explicit Bionic value.
+if [ -z "${REHEARSAL_BUILD_TRIPLET_OVERRIDE:-}" ]; then
 	echo '$(info ROUNDTRIP $(shell $(call invoke_python,$(JULIAHOME)/contrib/normalize_triplet.py) $(BB_TRIPLET_LIBGFORTRAN_CXXABI)))'
+fi
 	echo 'rehearse-triplet:'
 	printf '\t@:\n'
 } > "$MK"
 
-out=$(cd "$TREE" && make -f "$(basename "$MK")" rehearse-triplet 2>&1)
+make_args=()
+if [ -n "${REHEARSAL_BUILD_TRIPLET_OVERRIDE:-}" ]; then
+	case "$REHEARSAL_BUILD_TRIPLET_OVERRIDE" in
+		BB_TRIPLET_LIBGFORTRAN_CXXABI=*) make_args+=("$REHEARSAL_BUILD_TRIPLET_OVERRIDE") ;;
+		*) echo "FAIL  invalid recipe triplet override: $REHEARSAL_BUILD_TRIPLET_OVERRIDE" >&2; exit 2 ;;
+	esac
+fi
+out=$(cd "$TREE" && make -f "$(basename "$MK")" rehearse-triplet "${make_args[@]}" 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
 	echo "FAIL  make refused to evaluate the triplet (rc=$rc):" >&2
@@ -66,13 +75,25 @@ roundtrip=$(field ROUNDTRIP)
 
 printf 'compiler triple  %s\n' "${machine:-<unknown>}" >&2
 printf 'embedded value   %s\n' "${triplet:-<empty>}" >&2
-printf 'round trip       %s\n' "${roundtrip:-<empty>}" >&2
+if [ -z "${REHEARSAL_BUILD_TRIPLET_OVERRIDE:-}" ]; then
+	printf 'round trip       %s\n' "${roundtrip:-<empty>}" >&2
+fi
 
 if [ -z "$triplet" ]; then
 	echo "FAIL  BB_TRIPLET_LIBGFORTRAN_CXXABI is empty: contrib/normalize_triplet.py" \
 		"produced nothing for triple '$machine', so base/Makefile would embed an empty" \
 		"BUILD_TRIPLET" >&2
 	exit 1
+fi
+if [ -n "${REHEARSAL_BUILD_TRIPLET_OVERRIDE:-}" ]; then
+	expected=${REHEARSAL_BUILD_TRIPLET_OVERRIDE#*=}
+	if [ "$triplet" != "$expected" ]; then
+		echo "FAIL  make ignored the recipe's Bionic triplet override (expected '$expected')" >&2
+		exit 1
+	fi
+	printf 'NOTE  Bionic triplet comes from the recipe override; Julia validates its grammar during the build.\n' >&2
+	printf '%s\n' "$triplet"
+	exit 0
 fi
 if printf '%s' "$triplet" | grep -q 'ERROR'; then
 	echo "FAIL  the embedded BUILD_TRIPLET is a script error message, not a triplet." >&2

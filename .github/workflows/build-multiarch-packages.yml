@@ -31,7 +31,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
-      fail-fast: true
+      # Let the remaining ABIs report their independent gate results if one
+      # platform exposes a runner-specific limitation. max-parallel keeps this
+      # serial, and the emulator still requires every package job to succeed.
+      fail-fast: false
       max-parallel: 1
       matrix:
         include:
@@ -49,6 +52,15 @@ jobs:
       PKG: julia
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install bounded QEMU user mode for 32-bit loader probes
+        if: matrix.arch == 'arm' || matrix.arch == 'i686'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y qemu-user-static
+          qemu-arm-static --version | head -1
+          qemu-i386-static --version | head -1
 
       - name: Download this ABI's QEMU-verified Bionic rootfs
         uses: actions/download-artifact@v4
@@ -93,6 +105,24 @@ jobs:
           recipe: ${{ env.RECIPE }}
           packages: bsdtar
 
+      - name: Use host Python for architecture independent build helpers
+        if: matrix.arch == 'arm' || matrix.arch == 'i686'
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          for name in python python3; do
+            path="$PREFIX/bin/$name"
+            if [ -e "$path" ] || [ -L "$path" ]; then mv "$path" "$path.termux"; fi
+            cat > "$path" <<'SH'
+          #!/data/data/com.termux/files/usr/bin/sh
+          unset LD_PRELOAD
+          exec /usr/bin/python3 "$@"
+          SH
+            chmod 755 "$path"
+          done
+          python3 -c 'import platform; assert platform.system() == "Linux"; print("Build helper Python:", platform.python_version())'
+
       - name: Run the no-compile recipe gate for this ABI
         shell: bash
         run: |
@@ -102,6 +132,11 @@ jobs:
           export REHEARSAL_ARCH="$ARCH"
           export REHEARSAL_CACHE="$RUNNER_TEMP/rehearse-cache"
           export REHEARSAL_LIBS_OUT="$RUNNER_TEMP/symlinked-libs.txt"
+          export ANDROID_ROOT=/system ANDROID_DATA=/data
+          case "$ARCH" in
+            arm) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-arm-static ;;
+            i686) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-i386-static ;;
+          esac
           bash scripts/rehearse-recipe.sh "$PKG"
 
       - name: Clone termux-packages and stage the Julia recipe
@@ -152,6 +187,10 @@ jobs:
         run: |
           set -uo pipefail
           . "$TERMUX_BUILDER_ENV"
+          case "$ARCH" in
+            arm) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-arm-static ;;
+            i686) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-i386-static ;;
+          esac
           cd "$RUNNER_TEMP/tp"
           mkdir -p "$GITHUB_WORKSPACE/output"
           printf '%s\n' \
@@ -173,6 +212,10 @@ jobs:
         run: |
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
+          case "$ARCH" in
+            arm) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-arm-static ;;
+            i686) export TERMUX_JULIA_QEMU_USER=/usr/bin/qemu-i386-static ;;
+          esac
           deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
           [[ -n "$deb" ]] || { echo "no Julia .deb was produced for $ARCH" >&2; exit 2; }
           deb_arch=$(dpkg-deb -f "$deb" Architecture)
@@ -205,9 +248,31 @@ jobs:
           trap cleanup_aliases EXIT
           export JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
           export JULIA_CPU_TARGET=generic
-          timeout --signal=TERM --kill-after=10s 240s nice -n 19 \
-            "$PREFIX/bin/julia" --startup-file=no -e '
+          julia_command=("$PREFIX/bin/julia")
+          if [ -n "${TERMUX_JULIA_QEMU_USER:-}" ]; then
+            qemu_runner="$RUNNER_TEMP/julia-qemu-runner.sh"
+            cat > "$qemu_runner" <<EOF
+          #!/data/data/com.termux/files/usr/bin/bash
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          exec "$TERMUX_JULIA_QEMU_USER" -L / -E "LD_LIBRARY_PATH=$PREFIX/lib:$PREFIX/lib/julia" "\$@"
+          EOF
+            chmod 755 "$qemu_runner"
+            julia_command=("$qemu_runner" "$PREFIX/bin/julia")
+          fi
+          case "$ARCH" in
+            arm) expected_julia_arch=armv7l ;;
+            *) expected_julia_arch="$ARCH" ;;
+          esac
+          export JULIA_TERMUX_EXPECTED_ARCH="$expected_julia_arch"
+          timeout --signal=TERM --kill-after=10s 600s nice -n 19 \
+            "${julia_command[@]}" --startup-file=no -e '
               using LinearAlgebra
+              using Base.BinaryPlatforms: HostPlatform, tags
+              host = HostPlatform()
+              @assert get(tags(host), "libc", nothing) == "bionic"
+              expected_arch = ENV["JULIA_TERMUX_EXPECTED_ARCH"]
+              @assert get(tags(host), "arch", nothing) == expected_arch
+              println("Julia HostPlatform: ", host)
               A = [1.0 2.0; 3.0 4.0]
               @assert A * A == [7.0 10.0; 15.0 22.0]
               println("Julia ", VERSION, " + Termux BLAS: PASS")

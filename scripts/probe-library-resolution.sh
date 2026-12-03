@@ -130,6 +130,19 @@ if ! clang -std=gnu11 -Wall -O0 -o "$WORK/probe" "$WORK/probe.c" 2>"$WORK/build.
 	exit 2
 fi
 
+# A 32-bit Android linker can start on the matching 64-bit Linux runner, but
+# some 32-bit Bionic processes crash in the host kernel's native compat path.
+# QEMU user mode executes these tiny loader probes against the exact same
+# Android system image and Termux prefix without emulating the Julia build.
+run_target() {
+	if [ -n "${TERMUX_JULIA_QEMU_USER:-}" ]; then
+		env -u LD_PRELOAD -u LD_LIBRARY_PATH "$TERMUX_JULIA_QEMU_USER" -L / \
+			-E "LD_LIBRARY_PATH=$PREFIX/lib" "$@"
+	else
+		"$@"
+	fi
+}
+
 # The real tool, if a source directory was handed over.
 LW=""
 if [ -n "$LW_SRC" ]; then
@@ -168,7 +181,7 @@ printf 'names: %s\n' "$(printf '%s\n' $LIBS | sort | paste -sd' ' -)"
 
 # Before blaming dlopen: does a binary built here even reach main()?  A dead-on-
 # arrival binary makes every library below look unresolvable.
-ctrl=$("$WORK/probe" 2>"$WORK/ctrl.txt"); ctrl_rc=$?
+ctrl=$(run_target "$WORK/probe" 2>"$WORK/ctrl.txt"); ctrl_rc=$?
 if [ "$ctrl_rc" -eq 2 ]; then
 	printf 'CTRL  %-28s a freshly built binary reaches main() here\n' "startup"
 else
@@ -188,7 +201,7 @@ for lib in $LIBS; do
 		fail=$((fail + 1))
 		continue
 	fi
-	out=$("$WORK/probe" "$lib" 2>"$WORK/stderr.txt"); rc=$?
+	out=$(run_target "$WORK/probe" "$lib" 2>"$WORK/stderr.txt"); rc=$?
 	first=$(printf '%s\n' "$out" | sed -n '1p')
 	case "$first" in
 	"LOAD $lib ok")
@@ -219,7 +232,7 @@ for lib in $LIBS; do
 	# stderr to /dev/null and only tests `[ -e "$REALPATH" ]`.  Reproduce that,
 	# then the resolve_path chain it runs on the answer.
 	if [ -n "$LW" ]; then
-		REALPATH=$("$LW" -p "$lib" 2>"$WORK/lw-stderr.txt"); lw_rc=$?
+		REALPATH=$(run_target "$LW" -p "$lib" 2>"$WORK/lw-stderr.txt"); lw_rc=$?
 		if [ ! -e "$REALPATH" ]; then
 			printf 'FAIL  %-28s libwhich -p rc=%s answered "%s"\n' "$lib" "$lw_rc" "$REALPATH"
 			sed 's/^/         stderr: /' "$WORK/lw-stderr.txt" | head -8

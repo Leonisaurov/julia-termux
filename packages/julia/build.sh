@@ -255,6 +255,25 @@ termux_link_needed_aliases() {
 	unset _out _verdict _want _target
 }
 
+# The Linux CI runner can execute 64-bit Bionic binaries directly. For the
+# 32-bit ABIs its compat path is not reliable for libwhich, even though the
+# matching Android system image and package prefix run correctly under QEMU.
+# Route only this build-time probe through QEMU in CI; on a real Termux device
+# this variable is unset and the package uses its native libwhich executable.
+termux_julia_qemu_libwhich_arg() {
+	[ -n "${TERMUX_JULIA_QEMU_USER:-}" ] || return 0
+	local _wrapper="${TERMUX_PKG_TMPDIR}/julia-libwhich-qemu.sh"
+	mkdir -p "${TERMUX_PKG_TMPDIR}"
+	cat > "${_wrapper}" <<EOF
+#!/data/data/com.termux/files/usr/bin/bash
+unset LD_PRELOAD LD_LIBRARY_PATH
+exec "${TERMUX_JULIA_QEMU_USER}" -L / -E "LD_LIBRARY_PATH=${TERMUX_PREFIX}/lib" \\
+	"${TERMUX_PKG_SRCDIR}/usr/tools/libwhich" "\$@"
+EOF
+	chmod 755 "${_wrapper}"
+	printf 'LIBWHICH=%s' "${_wrapper}"
+}
+
 termux_step_make() {
 	cd "${TERMUX_PKG_SRCDIR}"
 
@@ -276,14 +295,22 @@ termux_step_make() {
 	# Precompilation spawns one Julia process per task; keep it at the same
 	# width as the make parallelism so the runner's memory is not oversubscribed.
 	export JULIA_NUM_PRECOMPILE_TASKS="${TERMUX_PKG_MAKE_PROCESSES}"
-	make -j"${TERMUX_PKG_MAKE_PROCESSES}" "${BUILD_TRIPLET_OVERRIDE}"
+	local -a _make_args=("${BUILD_TRIPLET_OVERRIDE}")
+	if [ -n "${TERMUX_JULIA_QEMU_USER:-}" ]; then
+		_make_args+=("$(termux_julia_qemu_libwhich_arg)")
+	fi
+	make -j"${TERMUX_PKG_MAKE_PROCESSES}" "${_make_args[@]}"
 }
 
 termux_step_make_install() {
 	cd "${TERMUX_PKG_SRCDIR}"
 	# The install target fixes rpaths and rewrites the loader's DEP_LIBS
 	# string; it is not parallel-safe.
-	make -j1 install prefix="${TERMUX_PREFIX}" DESTDIR= "${BUILD_TRIPLET_OVERRIDE}"
+	local -a _make_args=("${BUILD_TRIPLET_OVERRIDE}")
+	if [ -n "${TERMUX_JULIA_QEMU_USER:-}" ]; then
+		_make_args+=("$(termux_julia_qemu_libwhich_arg)")
+	fi
+	make -j1 install prefix="${TERMUX_PREFIX}" DESTDIR= "${_make_args[@]}"
 }
 
 termux_step_post_make_install() {

@@ -55,7 +55,11 @@ trap cleanup EXIT
 	printf '\t@:\n'
 } > "$MK"
 
-out=$(cd "$TREE" && make -f "$(basename "$MK")" rehearse-dirs "prefix=$PREFIX" 2>&1)
+make_args=("prefix=$PREFIX")
+if [ -n "${REHEARSAL_BUILD_TRIPLET_OVERRIDE:-}" ]; then
+	make_args+=("$REHEARSAL_BUILD_TRIPLET_OVERRIDE")
+fi
+out=$(cd "$TREE" && make -f "$(basename "$MK")" rehearse-dirs "${make_args[@]}" 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
 	echo "FAIL  make refused to evaluate Make.inc with the recipe's Make.user (rc=$rc)" >&2

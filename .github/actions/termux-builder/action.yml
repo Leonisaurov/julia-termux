@@ -261,6 +261,11 @@ runs:
         export TERMUX_PREFIX=$ROOT
         export TERMUX_BASE_DIR=$ROOT
         export TERMUX_ANDROID_HOME=/data/data/com.termux/files/home
+        # Standalone Bionic processes normally inherit these from Android init.
+        # The CI rootfs runs under a Linux kernel, so provide the paths Android's
+        # libc expects even when its timezone data is absent from the minimal image.
+        export ANDROID_ROOT=/system
+        export ANDROID_DATA=/data
         EOF
         echo "TERMUX_BUILDER_ENV=$HOME/.termux-builder-env.sh" >> "$GITHUB_ENV"
         echo "PREFIX=$ROOT" >> "$GITHUB_ENV"

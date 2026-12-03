@@ -67,7 +67,11 @@ fi
 	printf '\t@:\n'
 } > "$MK"
 
-out=$(cd "$TREE" && make -f "$(basename "$MK")" rehearse-symlinks 2>&1)
+make_args=()
+if [ -n "${REHEARSAL_BUILD_TRIPLET_OVERRIDE:-}" ]; then
+	make_args+=("$REHEARSAL_BUILD_TRIPLET_OVERRIDE")
+fi
+out=$(cd "$TREE" && make -f "$(basename "$MK")" rehearse-symlinks "${make_args[@]}" 2>&1)
 rc=$?
 if [ "$rc" -ne 0 ]; then
 	echo "FAIL  make refused to parse Make.inc with the recipe's Make.user (rc=$rc)" >&2

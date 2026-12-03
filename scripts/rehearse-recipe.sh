@@ -282,6 +282,7 @@ TERMUX_DEBUG_BUILD=false \
 		cd "'"$SRCDIR"'" || exit 9
 		termux_error_exit() { echo "termux_error_exit: $*" >&2; exit 7; }
 		source "'"$RECIPE"'"
+		printf "%s\n" "${BUILD_TRIPLET_OVERRIDE:-}" > '"$WORK/build-triplet-override.txt"'
 		termux_step_pre_configure > '"$WORK/pre-stderr.txt"' 2>&1
 		echo $? > '"$WORK/pre-rc.txt"'
 		[ "$(cat '"$WORK/pre-rc.txt"')" = 0 ] || exit 0
@@ -290,6 +291,8 @@ TERMUX_DEBUG_BUILD=false \
 	' 2>"$WORK/env-stderr.txt"
 PRE_RC=$(cat "$WORK/pre-rc.txt" 2>/dev/null || echo "n/a")
 CONF_RC=$(cat "$WORK/conf-rc.txt" 2>/dev/null || echo "n/a")
+REHEARSAL_BUILD_TRIPLET_OVERRIDE=$(cat "$WORK/build-triplet-override.txt" 2>/dev/null || true)
+export REHEARSAL_BUILD_TRIPLET_OVERRIDE
 
 echo
 echo "===== recipe hooks ====="
@@ -641,11 +644,16 @@ if verdicts=$(bash "$REPO_ROOT/packages/julia/soname-aliases.sh" "$SRCDIR" "$sys
 		if guards=$(printf '%s\n' "$absent_names" |
 				bash "$REPO_ROOT/scripts/unguarded-dlopen.sh" "$SRCDIR" 2>"$WORK/guards.txt"); then
 			sed 's/^/  /' "$WORK/guards.txt"
+			system_suitesparse=$(sed -n 's/^USE_SYSTEM_LIBSUITESPARSE[[:space:]]*:?=[[:space:]]*//p' "$MU" | head -1)
 			printf '%s\n' "$absent_names" | while read -r name; do
 				[ -n "$name" ] || continue
 				printf '%s\n' "${symlinked:-}" | grep -qxF -e "$name" -e "${name%%.so*}.so" && continue
 				sites=$(printf '%s\n' "$guards" | awk -v n="$name" '$1 == "unguarded" && $2 == n')
-				if [ -n "$sites" ]; then
+				suitesparse_sites=$(printf '%s\n' "$sites" | awk '$3 ~ /^stdlib\/SuiteSparse_jll\//')
+				other_sites=$(printf '%s\n' "$sites" | awk '$3 !~ /^stdlib\/SuiteSparse_jll\// && NF')
+				if [ "$system_suitesparse" = 0 ] && [ -n "$suitesparse_sites" ] && [ -z "$other_sites" ]; then
+					printf '  note  %s is built from Julia’s pinned SuiteSparse sources for this architecture\n' "$name"
+				elif [ -n "$sites" ]; then
 					printf '%s\n' "$sites" | while read -r site; do
 						printf '  FAIL  %s is loaded without a guard at %s\n' "$name" "${site#unguarded "$name" }"
 					done
@@ -655,9 +663,9 @@ if verdicts=$(bash "$REPO_ROOT/packages/julia/soname-aliases.sh" "$SRCDIR" "$sys
 					printf '  note  %s: nothing answers it, and no code here loads it\n' "$name"
 				fi
 			done
-			if printf '%s\n' "$guards" | grep -q '^unguarded '; then
-				[ -n "$orphans" ] || soname_fail=1
-			fi
+			unhandled=$(printf '%s\n' "$guards" | awk -v bundled="$system_suitesparse" \
+				'$1 == "unguarded" && !(bundled == 0 && $3 ~ /^stdlib\/SuiteSparse_jll\//) { print }')
+			[ -z "$unhandled" ] || soname_fail=1
 		else
 			sed 's/^/  /' "$WORK/guards.txt"
 			echo "  FAIL  the dlopen call sites of the demanded names could not be read"
