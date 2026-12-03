@@ -1560,17 +1560,19 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   completo, así que no arranca hasta que pasan todos los gates anteriores. El
   flujo es manual; los builds normales no descargan ni arrancan un AVD.
 - La última etapa usa `ReactiveCircus/android-emulator-runner` v2 fijado por
-  commit, Android API 30 con imagen `arm64-v8a`, dos núcleos, 4 GiB de RAM y
-  aceleración Linux desactivada. Instala el APK debug verificable de Termux,
+  commit, Android API 30 con imagen `arm64-v8a`, dos núcleos y 3 GiB de RAM.
+  Corre en `macos-15` (M1 ARM64) para que el guest Android y el host compartan
+  arquitectura; no usa QEMU para emular CPU y deja que macOS use su hypervisor.
+  Instala el APK debug verificable de Termux,
   el paquete Julia ya publicado y ejecuta `device-smoke.sh --network --runtests`
   y la aceptación de las 22 librerías con `tcr` (un hilo, RSS máx. 2560 MiB,
-  reserva de 512 MiB dentro de un guest de 4 GiB).
+  reserva de 512 MiB dentro de un guest de 3 GiB).
   No recompila Julia ni LLVM desde fuentes; instala el `clang` binario de Termux
   para la prueba pequeña de `juliac`.
-- El AVD todavía **no se ha iniciado**. La verificación local de YAML y shell
-  pasa; el gate local de receta no pudo correr en este Cloud porque no existe
-  el prefijo Termux bajo `/data/data/com.termux/files/usr`. El mismo gate corre
-  dentro del job rootfs antes de que el emulador pueda arrancar.
+- La verificación local de YAML y shell pasa; el gate local de receta no pudo
+  correr en este Cloud porque no existe el prefijo Termux bajo
+  `/data/data/com.termux/files/usr`. El mismo gate corre dentro del job rootfs
+  antes de que el emulador pueda arrancar.
 - El primer dispatch llegó al gate QEMU y falló antes de ejecutar el binario:
   Ubuntu 24.04 no instaló `qemu-aarch64` con `qemu-user-static`. Cambié la
   dependencia a `qemu-user`, que expone el ejecutable invocado, y volví a
@@ -1582,4 +1584,12 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
 - En el tercer dispatch QEMU, rootfs, smoke y aceptación estricta pasaron. El
   preflight Android recibió HTTP 403 al consultar la API pública de releases,
   antes de arrancar el AVD. Añadí `GITHUB_TOKEN` de solo lectura a esa consulta
-  para evitar el límite anónimo del runner; queda repetir y terminar la prueba.
+  para evitar el límite anónimo del runner.
+- En el cuarto dispatch (`47060734580`), QEMU, rootfs, los checks del paquete,
+  la aceptación estricta y la descarga/verificación del APK y `.deb` pasaron.
+  El AVD no pudo arrancar porque se intentó ejecutar un guest `arm64-v8a` en el
+  runner `ubuntu-24.04` x86_64 con aceleración desactivada; el log confirma que
+  QEMU2 no admite ese guest en un host x86_64. Cambié el job final a
+  `macos-15` (M1 ARM64), comprobé explícitamente `uname -m`, quité la opción
+  exclusiva de aceleración Linux y reduje la RAM asignada al AVD de 4 a 3 GiB.
+  El emulador real aún debe pasar en una nueva ejecución.

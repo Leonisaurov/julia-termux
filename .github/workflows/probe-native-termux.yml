@@ -362,12 +362,18 @@ jobs:
     name: Final Android ARM64 emulator smoke
     needs: [qemu, smoke]
     if: ${{ inputs.build_run_id == '' }}
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     timeout-minutes: 120
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify native ARM64 macOS host
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
 
       - name: Download and verify the pinned Termux debug APK
         shell: bash
@@ -379,7 +385,11 @@ jobs:
           apk="$RUNNER_TEMP/termux-app-arm64-debug.apk"
           url="https://github.com/termux/termux-app/releases/download/$APK_VERSION/termux-app_${APK_VERSION}%2Bgithub-debug_arm64-v8a.apk"
           curl --fail --silent --show-error --location --retry 3 "$url" -o "$apk"
-          echo "$APK_SHA256  $apk" | sha256sum --check
+          actual="$(shasum -a 256 "$apk" | awk '{print $1}')"
+          [[ "$actual" == "$APK_SHA256" ]] || {
+            echo "Termux APK SHA-256 mismatch" >&2
+            exit 1
+          }
 
       - name: Download and verify the selected Bionic prerelease package
         shell: bash
@@ -410,7 +420,11 @@ jobs:
             echo "release checksum file has no Julia .deb entry" >&2
             exit 3
           }
-          echo "$expected  $deb" | sha256sum --check
+          actual="$(shasum -a 256 "$deb" | awk '{print $1}')"
+          [[ "$actual" == "$expected" ]] || {
+            echo "Julia .deb SHA-256 mismatch" >&2
+            exit 1
+          }
 
       - name: Run the final Android emulator smoke
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
@@ -420,11 +434,10 @@ jobs:
           arch: arm64-v8a
           emulator-port: 5554
           cores: 2
-          ram-size: 4096M
+          ram-size: 3072M
           heap-size: 512M
           disk-size: 8G
           emulator-boot-timeout: 900
-          disable-linux-hw-accel: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-arm64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb"
