@@ -1624,3 +1624,10 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   and the AVD remains the last dependent job. The API 35 execution is not yet
   validated; it must complete the actual ARM64 Julia tests before this can be
   called an Android pass.
+- The first run of this new configuration (`47075413719`) again passed QEMU,
+  rootfs and the complete Julia/factory-cache smoke in 7m59s. The final job
+  stopped in its KVM permission preflight before downloading the APK or
+  starting the AVD. The step checked `/dev/kvm` but did not log whether the
+  device was absent or only inaccessible. It now tries loading the KVM kernel
+  module, sets the device mode directly, logs the node, and refuses TCG if KVM
+  is still unavailable; the AVD also explicitly requires hardware acceleration.
