@@ -81,8 +81,11 @@ cat > "$WORK/probe.c" <<'EOF'
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <link.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 struct probe_names {
@@ -96,11 +99,39 @@ static int is_android_linker(const char *path)
 	const char *base = path;
 	for (const char *p = path; *p; p++)
 		if (*p == '/') base = p + 1;
-	if (base[0] != 'l' || base[1] != 'i' || base[2] != 'n' ||
-	    base[3] != 'k' || base[4] != 'e' || base[5] != 'r')
-		return 0;
-	if (base[6] == '\0') return 1;
-	return base[6] == '6' && base[7] == '4' && base[8] == '\0';
+	return strcmp(base, "linker") == 0 || strcmp(base, "linker64") == 0;
+}
+
+static int maps_requested_file(const char *mapped, const char *requested)
+{
+	if (strcmp(mapped, requested) == 0) return 1;
+	const char *base = strrchr(mapped, '/');
+	base = base ? base + 1 : mapped;
+	if (requested[0] != '/' && !strchr(requested, '/') &&
+	    strcmp(base, requested) == 0) return 1;
+	const char *slash = strrchr(mapped, '/');
+	char *candidate;
+	if (requested[0] == '/') {
+		candidate = strdup(requested);
+	} else {
+		if (!slash || strchr(requested, '/')) return 0;
+		size_t directory_length = (size_t)(slash - mapped);
+		size_t requested_length = strlen(requested);
+		candidate = malloc(directory_length + requested_length + 2);
+		if (candidate) {
+			memcpy(candidate, mapped, directory_length);
+			candidate[directory_length] = '/';
+			memcpy(candidate + directory_length + 1, requested, requested_length + 1);
+		}
+	}
+	if (!candidate) return 0;
+	struct stat mapped_stat, candidate_stat;
+	int same = stat(mapped, &mapped_stat) == 0 &&
+		stat(candidate, &candidate_stat) == 0 &&
+		mapped_stat.st_dev == candidate_stat.st_dev &&
+		mapped_stat.st_ino == candidate_stat.st_ino;
+	free(candidate);
+	return same;
 }
 
 static int count_images(struct dl_phdr_info *info, size_t size, void *data)
@@ -143,13 +174,14 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < images.length; i++) {
 		/* The main executable and the [vdso] carry no path here. */
 		if (images.items[i][0] != '/') continue;
-		/* Bionic can crash when the Android linker is dlopened, even with
-		 * RTLD_NOLOAD under QEMU. It cannot be the target library. */
+		/* The Android linker cannot be the requested Termux library. */
 		if (is_android_linker(images.items[i])) continue;
-		/* RTLD_NOLOAD checks an already-mapped image without loading new ones. */
-		void *h2 = dlopen(images.items[i], RTLD_LAZY | RTLD_NOLOAD);
-		if (h2) dlclose(h2);
-		if (h2 == h) { found = images.items[i]; break; }
+		/* Bionic/QEMU crashes when reopening mapped images. Match the requested
+		 * name against the mapped path or a same-inode symlink beside it. */
+		if (maps_requested_file(images.items[i], argv[1])) {
+			found = images.items[i];
+			break;
+		}
 	}
 	if (!found) { printf("NOMATCH %s loaded, but no mapped image carries that handle\n", argv[1]); return 1; }
 	if (access(found, F_OK) != 0) { printf("NOTHERE %s loader answered \"%s\", which does not exist\n", argv[1], found); return 1; }
