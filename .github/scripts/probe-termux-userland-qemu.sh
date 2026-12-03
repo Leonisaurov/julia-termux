@@ -51,8 +51,10 @@ PREFIX="$ROOTFS/data/data/com.termux/files/usr"
 mkdir -p "$PREFIX"
 # The Android bootstrap fixture is extracted with sudo and carries Termux's
 # device ownership/modes (typically 0700). CI runs dpkg-deb as an unprivileged
-# user, so give this disposable prefix to the runner before adding packages.
-sudo chown -R "$(id -u):$(id -g)" "$PREFIX"
+# user, so give the disposable rootfs to the runner before adding packages.
+# dpkg-deb's tar also restores mtimes on parents under /data, so changing only
+# $PREFIX leaves its ancestors unwritable and makes tar exit 2 after extraction.
+sudo chown -R "$(id -u):$(id -g)" "$ROOTFS"
 for deb in "$WORK"/debs/*.deb; do
 	dpkg-deb -x "$deb" "$ROOTFS"
 done

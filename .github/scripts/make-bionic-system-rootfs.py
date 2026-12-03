@@ -161,6 +161,13 @@ def main() -> int:
         mountpoint.mkdir()
         (rootfs / "system/bin").mkdir(parents=True)
         (rootfs / f"system/{library_directory}").mkdir(parents=True)
+        with raw_image.open("rb") as stream:
+            stream.seek(1024 + 0x38)
+            ext4_magic = stream.read(2)
+        print(f"system image: {raw_image.stat().st_size} bytes; ext4 magic at 1080: {ext4_magic.hex() or 'missing'}")
+        subprocess.run(["file", str(raw_image)], check=False)
+        if ext4_magic != b"\x53\xef":
+            raise ValueError("Android system image is not an ext4 image after sparse expansion")
         mounted = False
         try:
             subprocess.run(
