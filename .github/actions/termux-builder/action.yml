@@ -203,8 +203,8 @@ runs:
         # database, the build dies before configuring anything, so prove it here.
         target_qemu=
         case "$ARCH" in
-          arm) target_qemu=$(command -v qemu-arm-static || true) ;;
-          i686) target_qemu=$(command -v qemu-i386-static || true) ;;
+          arm) target_qemu=$(command -v qemu-arm || true) ;;
+          i686) target_qemu=$(command -v qemu-i386 || true) ;;
         esac
         if [ -n "$target_qemu" ]; then
           "$target_qemu" -L / \
@@ -238,8 +238,8 @@ runs:
         host_path=$PATH
         target_qemu=
         case "${ARCH:-aarch64}" in
-          arm) target_qemu=$(command -v qemu-arm-static || true) ;;
-          i686) target_qemu=$(command -v qemu-i386-static || true) ;;
+          arm) target_qemu=$(command -v qemu-arm || true) ;;
+          i686) target_qemu=$(command -v qemu-i386 || true) ;;
         esac
         run_termux() {
           if [ -n "$target_qemu" ]; then
@@ -287,8 +287,8 @@ runs:
           cp "$(command -v "$t")" "$HOSTBIN/$t"
         done
         case "$ARCH" in
-          arm) host_qemu=qemu-arm-static ;;
-          i686) host_qemu=qemu-i386-static ;;
+          arm) host_qemu=qemu-arm ;;
+          i686) host_qemu=qemu-i386 ;;
           *) host_qemu= ;;
         esac
         if [ -n "$host_qemu" ]; then

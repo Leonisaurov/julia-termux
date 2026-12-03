@@ -69,19 +69,18 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y qemu-user-static binfmt-support
-          sudo modprobe binfmt_misc
-          if ! mountpoint -q /proc/sys/fs/binfmt_misc; then
-            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
-          fi
+          # qemu-user-static conflicts with qemu-user-binfmt and does not ship
+          # binfmt registrations. qemu-user-binfmt provides both the emulators
+          # and their kernel registration records.
+          sudo apt-get install -y qemu-user-binfmt binfmt-support
           sudo update-binfmts --enable qemu-arm
           sudo update-binfmts --enable qemu-i386
           grep -qx enabled /proc/sys/fs/binfmt_misc/qemu-arm
           grep -qx enabled /proc/sys/fs/binfmt_misc/qemu-i386
           sudo update-binfmts --display qemu-arm | head -n 1
           sudo update-binfmts --display qemu-i386 | head -n 1
-          qemu-arm-static --version | head -1
-          qemu-i386-static --version | head -1
+          qemu-arm --version | head -1
+          qemu-i386 --version | head -1
 
       - name: Download this ABI's QEMU-verified Bionic rootfs
         uses: actions/download-artifact@v4
