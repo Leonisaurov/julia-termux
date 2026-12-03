@@ -7,6 +7,7 @@ ARM64_ROOTFS_TAR="${3:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_
 FACTORY_WORKDIR_FILE="${4:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_TAR FACTORY_WORKDIR_FILE}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REMOTE_DIR=/data/local/tmp/julia-termux-ci
+TERMUX_PREFIX=/data/data/com.termux/files/usr
 ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
 LOG_PATH="${ANDROID_LOG_PATH:-${RUNNER_TEMP:-/tmp}/android-emulator-logcat.txt}"
 
@@ -53,22 +54,23 @@ uid="$(adb -s "$ANDROID_SERIAL" shell run-as com.termux id -u | tr -d '\r')"
 	exit 4
 }
 echo "Termux app uid: $uid"
-adb -s "$ANDROID_SERIAL" shell monkey -p com.termux 1
 
-ready=0
-for _ in $(seq 1 120); do
-	if adb -s "$ANDROID_SERIAL" shell run-as com.termux /system/bin/sh -c \
-		'test -x /data/data/com.termux/files/usr/bin/bash' >/dev/null 2>&1; then
-		ready=1
-		break
-	fi
-	sleep 2
-done
-[[ "$ready" == 1 ]] || {
-	echo "native Termux x86_64 bootstrap did not finish within four minutes" >&2
-	adb -s "$ANDROID_SERIAL" logcat -d -t 600 | tail -120 >&2 || true
-	exit 5
-}
+echo "== Extract the exact x86_64 bootstrap embedded in the verified APK"
+bootstrap_work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/termux-x86-bootstrap.XXXXXX")"
+bootstrap_prefix="$bootstrap_work/prefix"
+bootstrap_tar="$bootstrap_work/termux-x86-bootstrap.tar.gz"
+unzip -p "$TERMUX_APK" lib/x86_64/libtermux-bootstrap.so \
+	> "$bootstrap_work/libtermux-bootstrap.so"
+python3 "$REPO_ROOT/.github/scripts/extract-termux-bootstrap.py" \
+	"$bootstrap_work/libtermux-bootstrap.so" "$bootstrap_prefix"
+timeout --signal=TERM --kill-after=10s 300s nice -n 19 \
+	tar -czf "$bootstrap_tar" -C "$bootstrap_prefix" .
+adb -s "$ANDROID_SERIAL" shell mkdir -p "$REMOTE_DIR"
+adb -s "$ANDROID_SERIAL" push "$bootstrap_tar" "$REMOTE_DIR/termux-x86-bootstrap.tar.gz"
+bootstrap_command="set -eu; mkdir -p $TERMUX_PREFIX /data/data/com.termux/files/home; /system/bin/toybox tar -xzf $REMOTE_DIR/termux-x86-bootstrap.tar.gz -C $TERMUX_PREFIX; test -x $TERMUX_PREFIX/bin/bash"
+adb -s "$ANDROID_SERIAL" shell \
+	"run-as com.termux /system/bin/sh -c '$bootstrap_command'"
+echo "PASS: native x86_64 Termux bootstrap extracted as the app UID"
 
 echo "== Push the verified ARM64 guest and cache-only acceptance files"
 adb -s "$ANDROID_SERIAL" shell mkdir -p "$REMOTE_DIR/factory-libraries"
@@ -85,6 +87,5 @@ adb -s "$ANDROID_SERIAL" push \
 	"$REPO_ROOT/.github/scripts/android-emulator-termux-smoke.sh" \
 	"$REMOTE_DIR/android-emulator-termux-smoke.sh"
 
-TERMUX_PREFIX=/data/data/com.termux/files/usr
 remote_command="export PREFIX=$TERMUX_PREFIX TERMUX_PREFIX=$TERMUX_PREFIX HOME=/data/data/com.termux/files/home TMPDIR=$TERMUX_PREFIX/tmp PATH=$TERMUX_PREFIX/bin:$TERMUX_PREFIX/bin/applets:/system/bin:/system/xbin LD_LIBRARY_PATH=$TERMUX_PREFIX/lib:$TERMUX_PREFIX/lib/julia LD_PRELOAD=$TERMUX_PREFIX/lib/libtermux-exec.so; exec $TERMUX_PREFIX/bin/bash $REMOTE_DIR/android-emulator-termux-smoke.sh $REMOTE_DIR/arm64-rootfs.tar.gz $FACTORY_WORKDIR"
 adb -s "$ANDROID_SERIAL" shell "run-as com.termux /system/bin/sh -c '$remote_command'"
