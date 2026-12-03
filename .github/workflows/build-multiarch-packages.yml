@@ -91,7 +91,7 @@ jobs:
           bionic-rootfs: ${{ steps.rootfs.outputs.archive }}
           bionic-rootfs-sha256: ${{ steps.rootfs.outputs.sha256 }}
           recipe: ${{ env.RECIPE }}
-          packages: libarchive
+          packages: bsdtar
 
       - name: Run the no-compile recipe gate for this ABI
         shell: bash
