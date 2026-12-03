@@ -16,6 +16,7 @@ FACTORY_PROJECT="$FACTORY_ROOT/factory-project"
 
 export PREFIX="$TERMUX_PREFIX"
 export HOME=/data/data/com.termux/files/home
+HOST_TOOLS_DIR="$HOME/.cache/julia-termux-ci/termux-x86-host-tools"
 export TMPDIR="$TERMUX_PREFIX/tmp"
 export PATH="$TERMUX_PREFIX/bin:$TERMUX_PREFIX/bin/applets:/system/bin:/system/xbin"
 export LD_LIBRARY_PATH="$TERMUX_PREFIX/lib:$TERMUX_PREFIX/lib/julia"
@@ -35,17 +36,17 @@ echo "limits: jobs=$TCR_JOBS rss=${TCR_RSS_LIMIT_MB}MB reserve=${TCR_MIN_RAM_MB}
 df -h "$HOME"
 
 echo "== Install verified prebuilt QEMU, PRoot, and tcr tools offline"
-mkdir -p "$REMOTE_DIR/termux-x86-host-tools"
+mkdir -p "$HOST_TOOLS_DIR"
 timeout --signal=TERM --kill-after=10s 180s \
-	nice -n 19 tar -xzf "$HOST_TOOLS_TAR" -C "$REMOTE_DIR/termux-x86-host-tools"
-deb_count="$(find "$REMOTE_DIR/termux-x86-host-tools/debs" -maxdepth 1 \
+	nice -n 19 tar -xzf "$HOST_TOOLS_TAR" -C "$HOST_TOOLS_DIR"
+deb_count="$(find "$HOST_TOOLS_DIR/debs" -maxdepth 1 \
 	-type f -name '*.deb' | wc -l)"
 [[ "$deb_count" -ge 3 ]] || {
 	echo "offline Termux package bundle is incomplete ($deb_count .debs)" >&2
 	exit 3
 }
 for root in proot qemu-user-aarch64 util-linux; do
-	root_deb="$(find "$REMOTE_DIR/termux-x86-host-tools/debs" -maxdepth 1 \
+	root_deb="$(find "$HOST_TOOLS_DIR/debs" -maxdepth 1 \
 		-type f -name "${root}_*.deb" -print -quit)"
 	[[ -n "$root_deb" ]] || {
 		echo "offline Termux package bundle is missing $root" >&2
@@ -54,7 +55,7 @@ for root in proot qemu-user-aarch64 util-linux; do
 done
 timeout --signal=TERM --kill-after=10s 600s \
 	nice -n 19 "$TERMUX_PREFIX/bin/dpkg" -i \
-		"$REMOTE_DIR"/termux-x86-host-tools/debs/*.deb
+		"$HOST_TOOLS_DIR"/debs/*.deb
 QEMU_BIN="$(command -v qemu-aarch64)"
 PROOT="$(command -v proot)"
 TASKSET="$(command -v taskset)"
