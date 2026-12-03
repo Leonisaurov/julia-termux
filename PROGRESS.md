@@ -1551,3 +1551,23 @@ de oneTBB y prueba `ifft(fft(x)) ≈ x`. El log informó 10 dependencias precomp
 no mostró fallos de `oneTBB_jll` y terminó con **`FFTW + oneTBB first-run: PASS`**.
 Quedan pendientes el smoke completo del repositorio y la validación de los otros
 37 overrides/consumidores.
+
+## 2026-12-03 — AVD Android agregado como etapa final
+
+- `probe-native-termux` ahora encadena cuatro gates: sonda QEMU, comprobación
+  del toolchain en el rootfs Bionic ARM64, smoke de Julia y las librerías de
+  fábrica, y finalmente un emulador Android ARM64. El AVD depende del smoke
+  completo, así que no arranca hasta que pasan todos los gates anteriores. El
+  flujo es manual; los builds normales no descargan ni arrancan un AVD.
+- La última etapa usa `ReactiveCircus/android-emulator-runner` v2 fijado por
+  commit, Android API 30 con imagen `arm64-v8a`, dos núcleos, 4 GiB de RAM y
+  aceleración Linux desactivada. Instala el APK debug verificable de Termux,
+  el paquete Julia ya publicado y ejecuta `device-smoke.sh --network --runtests`
+  y la aceptación de las 22 librerías con `tcr` (un hilo, RSS máx. 2560 MiB,
+  reserva de 512 MiB dentro de un guest de 4 GiB).
+  No recompila Julia ni LLVM desde fuentes; instala el `clang` binario de Termux
+  para la prueba pequeña de `juliac`.
+- Esta etapa todavía **no se ha ejecutado**. La verificación local de YAML y
+  shell pasa; el gate local de receta no pudo correr en este Cloud porque no
+  existe el prefijo Termux bajo `/data/data/com.termux/files/usr`. El mismo gate
+  correrá dentro del job rootfs antes de que el emulador pueda arrancar.

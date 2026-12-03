@@ -1,11 +1,9 @@
 name: probe-native-termux
 
-# Decides the CI architecture.  probe-bionic-exec proved a bionic/aarch64 ELF runs
-# natively on ubuntu-24.04-arm.  This checks whether Termux's *toolchain* also works
-# when its prefix is materialised at the absolute path baked into the binaries.  If
-# yes, Julia and LLVM can be built natively inside a Termux rootfs on CI: no cross
-# compilation, no host-tool Exec-format workarounds, and CI then uses the same method
-# that already works on the device.  Nothing here compiles Julia.
+# Final device-validation order: QEMU execution probe -> native Bionic rootfs
+# toolchain probe -> full Julia/package smoke -> Android ARM64 emulator smoke.
+# The emulator is deliberately the last job and waits for every earlier gate.
+# Nothing rebuilds Julia.
 on:
   workflow_dispatch:
     inputs:
@@ -13,7 +11,7 @@ on:
         description: "Pre-release tag containing the factory bundle to smoke in the ARM64 Bionic Termux rootfs"
         type: string
         required: false
-        default: julia-bionic-factory-preview-20261202-r8
+        default: julia-bionic-factory-preview-20261202-r9
       build_run_id:
         description: "Build workflow run ID with an uploaded julia-termux-bundle artifact"
         type: string
@@ -25,7 +23,45 @@ permissions:
   actions: read
 
 jobs:
+  qemu:
+    name: QEMU Bionic execution probe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch the pinned Bionic runtime fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q probe
+          cd probe
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git fetch -q --depth 1 origin ci/probe-rootfs
+          git show FETCH_HEAD:ci-probe-rootfs.tar.gz > ../ci-probe-rootfs.tar.gz
+          cd ..
+          echo "1f2e6ab823955f2220561191b2bfe1715b84b8fdc8ed5c7e7d9b20cc690fd746  ci-probe-rootfs.tar.gz" | sha256sum -c -
+
+      - name: Install QEMU user mode and unpack the Bionic fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static binfmt-support
+          sudo tar -xzf ci-probe-rootfs.tar.gz -C /
+          sudo chmod -R a+rX /system /data
+          qemu-aarch64 --version | head -1
+          readelf -l /data/data/com.termux/files/usr/bin/pt | sed -n '/INTERP/,+1p'
+
+      - name: Execute the pinned ARM64 Bionic probe under QEMU
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The fixture probe is tiny; keep it at low CPU priority and stop it
+          # if emulation hangs. Heavy Julia work stays on the ARM runner below.
+          timeout --signal=TERM --kill-after=10s 120s \
+            nice -n 19 qemu-aarch64 -L / /data/data/com.termux/files/usr/bin/pt
+
   rootfs:
+    needs: qemu
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
@@ -321,3 +357,80 @@ jobs:
             /data/data/com.termux/files/usr/tmp/julia-smoke.*/runtest.*.log
           if-no-files-found: ignore
           retention-days: 1
+
+  android-emulator:
+    name: Final Android ARM64 emulator smoke
+    needs: [qemu, smoke]
+    if: ${{ inputs.build_run_id == '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download and verify the pinned Termux debug APK
+        shell: bash
+        env:
+          APK_VERSION: v0.118.3
+          APK_SHA256: 72fdb596045116bf5ba1b5bdf5b26fddb9acc0bd074ad9f2da9eb0ae85e83a4e
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/termux-app-arm64-debug.apk"
+          url="https://github.com/termux/termux-app/releases/download/$APK_VERSION/termux-app_${APK_VERSION}%2Bgithub-debug_arm64-v8a.apk"
+          curl --fail --silent --show-error --location --retry 3 "$url" -o "$apk"
+          echo "$APK_SHA256  $apk" | sha256sum --check
+
+      - name: Download and verify the selected Bionic prerelease package
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^julia-bionic-factory-preview-[0-9]{8}-r[0-9]+$ ]] || {
+            echo "Android emulator validation requires a dated factory prerelease tag" >&2
+            exit 2
+          }
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/$RELEASE_TAG"
+          release_json="$RUNNER_TEMP/release.json"
+          curl --fail --silent --show-error --location \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/$RELEASE_TAG" \
+            -o "$release_json"
+          jq -e '.draft == false and .prerelease == true' "$release_json" >/dev/null
+          sums="$RUNNER_TEMP/SHA256SUMS.txt"
+          deb="$RUNNER_TEMP/julia_1.12.6_aarch64.deb"
+          curl --fail --silent --show-error --location --retry 3 "$base/SHA256SUMS.txt" -o "$sums"
+          curl --fail --silent --show-error --location --retry 3 \
+            "$base/julia_1.12.6_aarch64.deb" -o "$deb"
+          expected="$(awk '$2 == "julia_1.12.6_aarch64.deb" {print $1}' "$sums")"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "release checksum file has no Julia .deb entry" >&2
+            exit 3
+          }
+          echo "$expected  $deb" | sha256sum --check
+
+      - name: Run the final Android emulator smoke
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: "30"
+          target: default
+          arch: arm64-v8a
+          emulator-port: 5554
+          cores: 2
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 8G
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-arm64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb"
+
+      - name: Upload emulator logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-emulator-logcat-${{ github.run_id }}
+          path: ${{ runner.temp }}/android-emulator-logcat.txt
+          if-no-files-found: ignore
+          retention-days: 3
