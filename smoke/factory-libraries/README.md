@@ -2,12 +2,12 @@
 
 This project exercises a broad starter set for numerical work, data analysis,
 tabular I/O, graphs, interpolation, and utility code. The checked-in project
-pins 22 direct dependencies; the published r8 package still carries the earlier
-set. The r9 candidate passed CI, but its release is not published yet, so wait
-for the matching r9 prerelease before running this version. It
-creates a fresh user depot, installs these exact package versions with Pkg, and
-verifies that Julia package and native images come from the Termux cache rather
-than being compiled on the device.
+pins 22 direct dependencies. Their expanded cache sidecar is included in the
+published [r9 prerelease](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9),
+so this acceptance project can now be run against that release. It creates a
+fresh user depot, installs these exact package versions with Pkg, and verifies
+that Julia package and native images come from the Termux cache rather than
+being compiled on the device.
 
 The runner puts a fresh empty depot first in `JULIA_DEPOT_PATH` and starts Julia
 with `--compiled-modules=strict --pkgimages=existing`. Missing package caches
