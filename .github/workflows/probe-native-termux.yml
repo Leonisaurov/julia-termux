@@ -1,10 +1,10 @@
 name: probe-native-termux
 
 # Final device-validation order: QEMU execution probe -> native Bionic rootfs
-# toolchain probe -> full Julia/package smoke -> Android API 35 emulator with
-# ARM ABI translation.
-# The emulator is deliberately the last job and waits for every earlier gate.
-# Nothing rebuilds Julia.
+# toolchain probe -> full Julia/package smoke -> Android API 35 x86_64 emulator.
+# Termux runs natively in the AVD; bounded QEMU user-mode + PRoot runs the exact
+# ARM64 .deb and validated Julia cache depot as the final job. Nothing rebuilds
+# Julia or LLVM.
 on:
   workflow_dispatch:
     inputs:
@@ -348,6 +348,46 @@ jobs:
           fi
           echo "PASS: no compiled package images were generated in the fresh depot"
 
+      - name: Archive the already validated Julia factory depot for Android
+        if: ${{ inputs.build_run_id == '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -o allexport
+          . "$HOME/.termux-builder-env.sh"
+          set +o allexport
+          workdirs=("$PREFIX"/tmp/julia-smoke.*)
+          [ -d "${workdirs[0]}" ] || { echo "device-smoke workdir not found" >&2; exit 1; }
+          work="${workdirs[0]}"
+          workdir_name="$(basename "$work")"
+          [[ "$workdir_name" =~ ^julia-smoke\.[A-Za-z0-9]+$ ]] || {
+            echo "unexpected Julia smoke workdir name: $workdir_name" >&2
+            exit 1
+          }
+          printf '%s\n' "$workdir_name" > "$RUNNER_TEMP/factory-emulator-workdir.txt"
+          test -s "$work/factory-project/Manifest.toml"
+          find "$work/factory-depot/termux/cache" -type f -name '*.installed' \
+            -print -quit | grep -q . || { echo "factory cache marker missing" >&2; exit 1; }
+          archive="$RUNNER_TEMP/factory-emulator-depot.tar.gz"
+          timeout --signal=TERM --kill-after=10s 300s \
+            nice -n 19 tar --use-compress-program='gzip -1' \
+              -C "$work" -cf "$archive" factory-project factory-depot
+          sha256sum "$archive" | tee "$archive.sha256"
+          du -h "$archive"
+
+      - name: Upload the validated depot for the final Android emulator
+        if: ${{ inputs.build_run_id == '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: factory-emulator-depot-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/factory-emulator-depot.tar.gz
+            ${{ runner.temp }}/factory-emulator-depot.tar.gz.sha256
+            ${{ runner.temp }}/factory-emulator-workdir.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
       - name: Upload cold-start Julia logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -398,11 +438,11 @@ jobs:
         shell: bash
         env:
           APK_VERSION: v0.118.3
-          APK_SHA256: 72fdb596045116bf5ba1b5bdf5b26fddb9acc0bd074ad9f2da9eb0ae85e83a4e
+          APK_SHA256: 3550e61f4d9eb49b712fd1bd9519dc37085a4d8eb597c57a340f0a64859b7144
         run: |
           set -euo pipefail
-          apk="$RUNNER_TEMP/termux-app-arm64-debug.apk"
-          url="https://github.com/termux/termux-app/releases/download/$APK_VERSION/termux-app_${APK_VERSION}%2Bgithub-debug_arm64-v8a.apk"
+          apk="$RUNNER_TEMP/termux-app-x86_64-debug.apk"
+          url="https://github.com/termux/termux-app/releases/download/$APK_VERSION/termux-app_${APK_VERSION}%2Bgithub-debug_x86_64.apk"
           curl --fail --silent --show-error --location --retry 3 "$url" -o "$apk"
           actual="$(sha256sum "$apk" | awk '{print $1}')"
           [[ "$actual" == "$APK_SHA256" ]] || {
@@ -445,13 +485,41 @@ jobs:
             exit 1
           }
 
+      - name: Download the factory depot validated by the prior ARM64 smoke
+        uses: actions/download-artifact@v4
+        with:
+          name: factory-emulator-depot-${{ github.run_id }}
+          path: ${{ runner.temp }}/factory-depot
+
+      - name: Prepare the ARM64 Termux guest without compiling packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="$(awk '{print $1}' "$RUNNER_TEMP/factory-depot/factory-emulator-depot.tar.gz.sha256")"
+          actual="$(sha256sum "$RUNNER_TEMP/factory-depot/factory-emulator-depot.tar.gz" | awk '{print $1}')"
+          workdir_name="$(cat "$RUNNER_TEMP/factory-depot/factory-emulator-workdir.txt")"
+          [[ "$expected" =~ ^[0-9a-f]{64}$ && "$actual" == "$expected" ]] || {
+            echo "validated factory depot artifact SHA-256 mismatch" >&2
+            exit 1
+          }
+          [[ "$workdir_name" =~ ^julia-smoke\.[A-Za-z0-9]+$ ]] || {
+            echo "invalid factory depot workdir name" >&2
+            exit 1
+          }
+          bash .github/scripts/prepare-android-emulator-rootfs.sh \
+            "$RUNNER_TEMP/julia_1.12.6_aarch64.deb" \
+            "$RUNNER_TEMP/factory-depot/factory-emulator-depot.tar.gz" \
+            "$workdir_name" \
+            "$RUNNER_TEMP/android-arm64-rootfs.tar.gz"
+
       - name: Run the final Android emulator smoke
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          # API 35 Google APIs images provide Native Bridge so ARM64-only APKs
-          # can run on the KVM-accelerated x86_64 guest used by hosted Linux.
+          # The AVD and Termux host run natively as x86_64. PRoot/QEMU user-mode
+          # executes only the ARM64 Bionic rootfs and Julia .deb after all prior
+          # validation jobs pass.
           api-level: "35"
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_5
           emulator-port: 5554
@@ -462,7 +530,7 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           emulator-options: -accel on -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-arm64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb"
+          script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-x86_64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb" "$RUNNER_TEMP/android-arm64-rootfs.tar.gz" "$RUNNER_TEMP/factory-depot/factory-emulator-workdir.txt"
 
       - name: Upload emulator logcat
         if: always()

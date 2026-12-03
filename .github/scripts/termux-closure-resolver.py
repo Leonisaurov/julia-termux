@@ -76,8 +76,17 @@ def dep_names(spec):
 
 
 def main():
-    index = sys.argv[1] if len(sys.argv) > 1 else "Packages"
-    roots = sorted(set(ROOTS) | {name for name in sys.argv[2:] if name})
+    args = sys.argv[1:]
+    include_default_roots = True
+    if args and args[0] == "--no-default-roots":
+        include_default_roots = False
+        args = args[1:]
+
+    index = args[0] if args else "Packages"
+    roots = sorted(
+        (set(ROOTS) if include_default_roots else set())
+        | {name for name in args[1:] if name}
+    )
     packages = parse(index)
     resolved, missing = {}, set()
     frontier = list(roots)

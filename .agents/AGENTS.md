@@ -18,6 +18,18 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
   que mida otra hipótesis: esos cambios invalidan la caché cara de Julia.
 - La expansión de bibliotecas reutiliza el runtime publicado. Mantén un solo
   job de precompilación y los límites de memoria fijados en `scripts/tcr`.
+- La prueba de Android emulado es el último job de
+  `.github/workflows/probe-native-termux.yml`: debe esperar a los probes QEMU,
+  rootfs y smoke ARM64. El AVD x86_64 usa KVM; Termux x86_64 corre nativo y
+  PRoot/QEMU user-mode ejecuta el rootfs ARM64. No habilites el fallback TCG
+  del AVD. En el emulador, limita QEMU/Julia con `scripts/tcr`, un job, nice 19,
+  límite RSS, reserva de RAM y timeout; instala sólo paquetes Termux prebuilt.
+- Para el smoke del emulador, reutiliza el depot validado en el job ARM64 y
+  exige `--compiled-modules=strict --pkgimages=existing` con un depot vacío al
+  frente de `JULIA_DEPOT_PATH`. Conserva también el nombre del `julia-smoke.*`
+  original al trasladar el depot: las imágenes de Julia pueden guardar rutas
+  absolutas del entorno de precompilación. La prueba no debe compilar Julia,
+  LLVM ni paquetes Julia.
 - La prueba decisiva para cachés es un depot de usuario limpio con
   `--compiled-modules=strict --pkgimages=existing`; una prueba que deja
   precompilar no demuestra que el teléfono pueda descargar imágenes listas.
