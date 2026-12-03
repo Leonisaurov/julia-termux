@@ -245,7 +245,7 @@ runs:
         # and with them the host's resolver.
         HOSTBIN="$HOME/.termux-builder-hostbin"
         mkdir -p "$HOSTBIN"
-        for t in curl df python3 sed; do
+        for t in bash curl df python3 sed; do
           cp "$(command -v "$t")" "$HOSTBIN/$t"
         done
         case "$ARCH" in

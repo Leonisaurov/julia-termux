@@ -644,7 +644,7 @@ if verdicts=$(bash "$REPO_ROOT/packages/julia/soname-aliases.sh" "$SRCDIR" "$sys
 		if guards=$(printf '%s\n' "$absent_names" |
 				bash "$REPO_ROOT/scripts/unguarded-dlopen.sh" "$SRCDIR" 2>"$WORK/guards.txt"); then
 			sed 's/^/  /' "$WORK/guards.txt"
-			system_suitesparse=$(sed -n 's/^USE_SYSTEM_LIBSUITESPARSE[[:space:]]*:?=[[:space:]]*//p' "$MU" | head -1)
+			system_suitesparse=$(awk '$1 == "USE_SYSTEM_LIBSUITESPARSE" { print $3; exit }' "$MU")
 			printf '%s\n' "$absent_names" | while read -r name; do
 				[ -n "$name" ] || continue
 				printf '%s\n' "${symlinked:-}" | grep -qxF -e "$name" -e "${name%%.so*}.so" && continue

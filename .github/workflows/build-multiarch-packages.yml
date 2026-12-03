@@ -127,9 +127,20 @@ jobs:
           # curl out of Bionic processes; it is reached through the loopback proxy.
           install_host_wrapper sed
           if [ "$ARCH" = arm ] || [ "$ARCH" = i686 ]; then
-            # Python scripts in Julia's build are architecture independent; use
-            # the host interpreter because the 32-bit compatibility Python crashes.
-            for name in python python3; do install_host_wrapper "$name"; done
+            # Keep Python Bionic and execute it with matching QEMU user mode.
+            # Calling glibc Python from a 32-bit Bionic process crashes on this runner.
+            case "$ARCH" in arm) qemu=qemu-arm-static ;; i686) qemu=qemu-i386-static ;; esac
+            for name in python python3; do
+              path="$PREFIX/bin/$name"
+              if [ -e "$path" ] || [ -L "$path" ]; then mv "$path" "$path.termux"; fi
+              cat > "$path" <<SH
+          #!/data/data/com.termux/files/usr/bin/sh
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          exec "$TERMUX_BUILDER_HOSTBIN/$qemu" -L / \
+            -E "LD_LIBRARY_PATH=$PREFIX/lib" "$PREFIX/bin/python3.termux" "\$@"
+          SH
+              chmod 755 "$path"
+            done
             python3 -c 'import platform; assert platform.system() == "Linux"; print("Build helper Python:", platform.python_version())'
           fi
           sed --version | head -n 1
@@ -139,7 +150,12 @@ jobs:
         run: |
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
-          bash scripts/check-architecture-config.sh
+          # Use runner Bash and helpers for this shell-only gate. Bionic bash/sh
+          # from the x86_64 prefix crash under this runner's compat path; the
+          # target binaries remain in use inside the ABI-specific probes.
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          export PATH="$TERMUX_BUILDER_HOSTBIN:$PATH"
+          "$TERMUX_BUILDER_HOSTBIN/bash" scripts/check-architecture-config.sh
           export REHEARSAL_ARCH="$ARCH"
           export REHEARSAL_CACHE="$RUNNER_TEMP/rehearse-cache"
           export REHEARSAL_LIBS_OUT="$RUNNER_TEMP/symlinked-libs.txt"
@@ -148,7 +164,7 @@ jobs:
             arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
             i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
           esac
-          bash scripts/rehearse-recipe.sh "$PKG"
+          "$TERMUX_BUILDER_HOSTBIN/bash" scripts/rehearse-recipe.sh "$PKG"
 
       - name: Clone termux-packages and stage the Julia recipe
         id: tp

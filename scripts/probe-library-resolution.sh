@@ -88,6 +88,18 @@ cat > "$WORK/probe.c" <<'EOF'
 static const char **names;
 static size_t n_names;
 
+static int is_android_linker(const char *path)
+{
+	const char *base = path;
+	for (const char *p = path; *p; p++)
+		if (*p == '/') base = p + 1;
+	if (base[0] != 'l' || base[1] != 'i' || base[2] != 'n' ||
+	    base[3] != 'k' || base[4] != 'e' || base[5] != 'r')
+		return 0;
+	if (base[6] == '\0') return 1;
+	return base[6] == '6' && base[7] == '4' && base[8] == '\0';
+}
+
 static int collect(struct dl_phdr_info *info, size_t size, void *data)
 {
 	(void)size; (void)data;
@@ -111,8 +123,10 @@ int main(int argc, char **argv)
 	for (size_t i = 0; i < n_names; i++) {
 		/* The main executable and the [vdso] carry no path here. */
 		if (names[i][0] != '/') continue;
-		/* RTLD_NOLOAD because the first entry of this list is the Android
-		 * linker, and dlopening it for real is fatal. */
+		/* Bionic can crash when the Android linker is dlopened, even with
+		 * RTLD_NOLOAD under QEMU. It cannot be the target library. */
+		if (is_android_linker(names[i])) continue;
+		/* RTLD_NOLOAD checks an already-mapped image without loading new ones. */
 		void *h2 = dlopen(names[i], RTLD_LAZY | RTLD_NOLOAD);
 		if (h2) dlclose(h2);
 		if (h2 == h) { found = names[i]; break; }
