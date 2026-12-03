@@ -334,6 +334,7 @@ fi
 echo
 echo "===== Make.inc parse ====="
 inc_fail=0
+parse_out=
 if [ "$make_user_fail" -gt 0 ]; then
 	echo "SKIP  no Make.user to parse"
 elif [ ! -f "$SRCDIR/Make.inc" ]; then
@@ -345,7 +346,7 @@ else
 		echo 'JULIAHOME := $(CURDIR)'
 		echo 'include Make.inc'
 		echo 'rehearse-parse-probe:'
-		printf '\t@echo "OS=$(OS) USECLANG=$(USECLANG) USEGCC=$(USEGCC) FC=$(FC) FC_VERSION=$(FC_VERSION)"\n'
+		printf '\t@echo "OS=$(OS) USECLANG=$(USECLANG) USEGCC=$(USEGCC) FC=$(FC) FC_VERSION=$(FC_VERSION) ARCH=$(ARCH)"\n'
 	} > "$probe"
 	parse_out=$(cd "$SRCDIR" && make -f "$(basename "$probe")" rehearse-parse-probe 2>&1)
 	parse_rc=$?
@@ -360,6 +361,53 @@ else
 		printf '%s\n' "$parse_out" | grep -Eq 'FC_VERSION=[^ "]' \
 			&& echo "OK    Make.inc parses the configuration" \
 			|| { echo "FAIL  FC_VERSION is empty: Make.inc would demand a fortran compiler"; inc_fail=1; }
+	fi
+fi
+
+# ---- the ARCH passed to libblastrampoline must name one of its implementations ----
+# Julia calls the ARMv7 compiler triple armv7a; libblastrampoline calls that
+# implementation arm. The dependency Makefile must translate the actual ARCH
+# from Make.inc before selecting ARCH_* and trampolines_*.S. A mismatch used to
+# survive every recipe gate and fail while compiling the first BLAS dependency.
+echo
+echo "===== libblastrampoline architecture mapping ====="
+lbt_fail=0
+configured_arch=$(printf '%s\n' "$parse_out" | awk '
+	match($0, /ARCH=[^ "]+/) { print substr($0, RSTART + 5, RLENGTH - 5); exit }
+')
+case "$configured_arch" in
+	aarch64|x86_64|i686) expected_lbt_arch=$configured_arch ;;
+	armv7a|arm) expected_lbt_arch=arm ;;
+	*) expected_lbt_arch= ;;
+esac
+if [ -z "$configured_arch" ] || [ -z "$expected_lbt_arch" ] || [ ! -f "$SRCDIR/deps/blastrampoline.mk" ]; then
+	echo "FAIL  cannot derive libblastrampoline ARCH from Make.inc: ${configured_arch:-missing}"
+	lbt_fail=1
+else
+	probe="$WORK/lbt-arch-probe.mk"
+	cat > "$probe" <<EOF
+MAKE_COMMON :=
+CC := clang
+SANITIZE_OPTS :=
+CFLAGS :=
+LDFLAGS :=
+OS := Linux
+ARCH := $configured_arch
+BUILDDIR := $WORK/lbt-build
+BLASTRAMPOLINE_SRC_DIR := blastrampoline
+include $SRCDIR/deps/blastrampoline.mk
+.PHONY: rehearse-lbt-arch
+rehearse-lbt-arch:
+	@printf '%s\\n' '\$(BLASTRAMPOLINE_BUILD_OPTS)'
+EOF
+	lbt_options=$(make -s -f "$probe" rehearse-lbt-arch 2>&1)
+	lbt_rc=$?
+	if [ "$lbt_rc" -eq 0 ] && [[ "$lbt_options" == *"ARCH=\"$expected_lbt_arch\""* ]]; then
+		printf 'OK    Make.inc ARCH=%s -> libblastrampoline ARCH=%s\n' "$configured_arch" "$expected_lbt_arch"
+	else
+		printf 'FAIL  Make.inc ARCH=%s -> libblastrampoline options: %s (rc=%s; expected ARCH="%s")\n' \
+			"$configured_arch" "$lbt_options" "$lbt_rc" "$expected_lbt_arch"
+		lbt_fail=1
 	fi
 fi
 
@@ -770,14 +818,15 @@ done
 
 echo
 echo "===== summary ====="
-printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
-	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
+printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s lbt_arch=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
+	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$lbt_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
 if [ "$patch_fail" -gt 0 ] || [ "$endian_fail" -gt 0 ] || [ "$goal_fail" -gt 0 ] || [ "$pipe_fail" -gt 0 ] || [ "$PRE_RC" != 0 ] || [ "$CONF_RC" != 0 ] \
 	|| [ "$make_user_fail" -gt 0 ] || [ "$inc_fail" -gt 0 ] || [ "$dep_fail" -gt 0 ] \
+	|| [ "$lbt_fail" -gt 0 ] \
 	|| [ "$ext_fail" -gt 0 ] || [ "$dep_patch_fail" -gt 0 ] || [ "$lib_fail" -gt 0 ] \
 	|| [ "$triplet_fail" -gt 0 ] || [ "$soname_fail" -gt 0 ] || [ "$repo_fail" -gt 0 ]; then
 	echo "GATE: FAIL — fix the recipe before launching any build"
 	exit 5
 fi
-echo "GATE: PASS (every patch applies, endianness settles little-endian, the goals the recipe hands to make ask for nothing the network provides, no assertion is decided by a SIGPIPE, configure produces a Make.user Make.inc accepts, every system dep is real and the loader resolves it, the triplet the sysimage embeds parses, and every versioned soname the sysimage dlopens has an answer)"
+echo "GATE: PASS (every patch applies, endianness settles little-endian, the goals the recipe hands to make ask for nothing the network provides, no assertion is decided by a SIGPIPE, configure produces a Make.user Make.inc accepts, libblastrampoline targets a supported architecture, every system dep is real and the loader resolves it, the triplet the sysimage embeds parses, and every versioned soname the sysimage dlopens has an answer)"
 exit 0

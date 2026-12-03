@@ -1,0 +1,14 @@
+--- a/deps/blastrampoline.mk
++++ b/deps/blastrampoline.mk
+@@ -9,2 +9,8 @@
+-BLASTRAMPOLINE_BUILD_OPTS := $(MAKE_COMMON) CC="$(CC) $(SANITIZE_OPTS)" CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
+-BLASTRAMPOLINE_BUILD_OPTS += ARCH="$(ARCH)" OS="$(OS)"
++# The Julia target triple calls 32-bit ARM `armv7a`, while libblastrampoline
++# names its supported ARMv7 implementation `arm` (ARCH_arm and trampolines_arm.S).
++BLASTRAMPOLINE_ARCH := $(ARCH)
++ifeq ($(ARCH),armv7a)
++BLASTRAMPOLINE_ARCH := arm
++endif
++BLASTRAMPOLINE_BUILD_OPTS := $(MAKE_COMMON) CC="$(CC) $(SANITIZE_OPTS)" CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
++BLASTRAMPOLINE_BUILD_OPTS += ARCH="$(BLASTRAMPOLINE_ARCH)" OS="$(OS)"
+
