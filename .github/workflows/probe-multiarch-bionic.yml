@@ -1,0 +1,120 @@
+name: Probe Termux Bionic userspaces with QEMU
+
+on:
+  push:
+    branches: [codex/bionic-artifacts-20261130]
+    paths:
+      - '.github/scripts/make-bionic-system-rootfs.py'
+      - '.github/scripts/probe-termux-userland-qemu.sh'
+      - '.github/scripts/termux-closure-resolver.py'
+      - '.github/workflows/probe-multiarch-bionic.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bionic-userland-qemu:
+    name: Termux ${{ matrix.arch }} Bionic userland
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: aarch64
+            system_image: fixture
+          - arch: arm
+            system_image: arm64-v8a-28_r02.zip
+            system_image_bytes: 426760297
+            system_image_sha1: e209114dd0dfc2f4e0d328f5fd7367fec39ee1bd
+          - arch: i686
+            system_image: x86-28_r04.zip
+            system_image_bytes: 437320152
+            system_image_sha1: ce03c42d80c0fc6dc47f6455dbee7aa275d02780
+          - arch: x86_64
+            system_image: x86_64-28_r04.zip
+            system_image_bytes: 564792723
+            system_image_sha1: d47a85c8f4e9fd57df97814ad8884eeb0f3a0ef0
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install bounded QEMU user mode
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y qemu-user-static binfmt-support unzip
+          qemu-aarch64-static --version | head -1
+          qemu-arm-static --version | head -1
+          qemu-i386-static --version | head -1
+          qemu-x86_64-static --version | head -1
+
+      - name: Fetch the established ARM64 Bionic fixture
+        if: matrix.arch == 'aarch64'
+        run: |
+          set -euo pipefail
+          git init -q "$RUNNER_TEMP/probe-rootfs"
+          git -C "$RUNNER_TEMP/probe-rootfs" remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          git -C "$RUNNER_TEMP/probe-rootfs" fetch -q --depth 1 origin ci/probe-rootfs
+          git -C "$RUNNER_TEMP/probe-rootfs" show FETCH_HEAD:ci-probe-rootfs.tar.gz \
+            > "$RUNNER_TEMP/system-rootfs.tar.gz"
+          echo '1f2e6ab823955f2220561191b2bfe1715b84b8fdc8ed5c7e7d9b20cc690fd746  '"$RUNNER_TEMP/system-rootfs.tar.gz" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/rootfs"
+          sudo tar -xzf "$RUNNER_TEMP/system-rootfs.tar.gz" -C "$RUNNER_TEMP/rootfs"
+          sudo chmod -R a+rX "$RUNNER_TEMP/rootfs"
+
+      - name: Fetch the pinned Android 9 system image
+        if: matrix.arch != 'aarch64'
+        env:
+          IMAGE: ${{ matrix.system_image }}
+          IMAGE_BYTES: ${{ matrix.system_image_bytes }}
+          IMAGE_SHA1: ${{ matrix.system_image_sha1 }}
+        run: |
+          set -euo pipefail
+          image_zip="$RUNNER_TEMP/$IMAGE"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            "https://dl.google.com/android/repository/$IMAGE" -o "$image_zip"
+          actual_bytes=$(stat -c %s "$image_zip")
+          actual_sha1=$(sha1sum "$image_zip" | awk '{print $1}')
+          [[ "$actual_bytes" == "$IMAGE_BYTES" && "$actual_sha1" == "$IMAGE_SHA1" ]] || {
+            echo "Android system image size or SHA-1 mismatch" >&2
+            exit 1
+          }
+          system_entry=$(unzip -Z1 "$image_zip" | awk '/(^|\/)system\.img$/ { print; exit }')
+          [[ -n "$system_entry" ]] || { echo "system.img missing from $IMAGE" >&2; exit 2; }
+          unzip -p "$image_zip" "$system_entry" > "$RUNNER_TEMP/system.img"
+          mkdir -p "$RUNNER_TEMP/rootfs"
+          python3 .github/scripts/make-bionic-system-rootfs.py \
+            "$RUNNER_TEMP/system.img" "${{ matrix.arch }}" \
+            "$RUNNER_TEMP/system-rootfs.tar.gz"
+          sudo tar -xzf "$RUNNER_TEMP/system-rootfs.tar.gz" -C "$RUNNER_TEMP/rootfs"
+          sudo chmod -R a+rX "$RUNNER_TEMP/rootfs"
+
+      - name: Fetch the Termux package index and run Bionic userspace
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            "https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-${ARCH}/Packages.gz" \
+            -o "$RUNNER_TEMP/Packages.gz"
+          gzip -dc "$RUNNER_TEMP/Packages.gz" > "$RUNNER_TEMP/Packages"
+          bash .github/scripts/probe-termux-userland-qemu.sh "$ARCH" \
+            "$RUNNER_TEMP/Packages" "$RUNNER_TEMP/rootfs" \
+            "$RUNNER_TEMP/termux-system-rootfs-${ARCH}.tar.gz"
+
+      - name: Keep the verified system and minimal Termux rootfs for package builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: termux-bionic-rootfs-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/termux-system-rootfs-${{ matrix.arch }}.tar.gz
+            ${{ runner.temp }}/termux-system-rootfs-${{ matrix.arch }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 7
