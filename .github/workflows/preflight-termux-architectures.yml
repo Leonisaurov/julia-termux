@@ -1,0 +1,54 @@
+name: Termux architecture dependency preflight
+
+on:
+  pull_request:
+    paths:
+      - 'packages/julia/build.sh'
+      - 'packages/julia/*.patch'
+      - '.github/scripts/termux-closure-resolver.py'
+      - 'scripts/architecture-dependency-preflight.sh'
+      - 'scripts/check-architecture-config.sh'
+      - '.github/workflows/preflight-termux-architectures.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'packages/julia/build.sh'
+      - 'packages/julia/*.patch'
+      - '.github/scripts/termux-closure-resolver.py'
+      - 'scripts/architecture-dependency-preflight.sh'
+      - 'scripts/check-architecture-config.sh'
+      - '.github/workflows/preflight-termux-architectures.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  termux-package-closure:
+    name: Termux ${{ matrix.arch }} package closure
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, arm, i686, x86_64]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the architecture-specific Julia configuration
+        if: matrix.arch == 'aarch64'
+        run: bash scripts/check-architecture-config.sh
+
+      - name: Resolve the recipe's dependencies from the Termux index
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          index_gz="$RUNNER_TEMP/Packages.gz"
+          index="$RUNNER_TEMP/Packages"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            "https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-${ARCH}/Packages.gz" \
+            -o "$index_gz"
+          gzip -dc "$index_gz" > "$index"
+          bash scripts/architecture-dependency-preflight.sh "$ARCH" "$index"

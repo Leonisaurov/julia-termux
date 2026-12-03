@@ -14,9 +14,9 @@
      elseif lc === "glibc"
          return "-gnu"
 +    elseif lc === "bionic"
-+        # The canonical triplet of a bionic platform is `…-android`: it is what the C compiler on
-+        # the device reports (`clang -dumpmachine` = aarch64-unknown-linux-android24) and what
-+        # this port bakes into BUILD_TRIPLET, so rendering it as "-bionic" would not round trip.
++        # The canonical triplet of a bionic platform uses `-android`: it is what the C compiler
++        # reports (`aarch64-unknown-linux-android24`; ARM adds its eabihf call ABI) and what this
++        # port bakes into BUILD_TRIPLET, so rendering it as "-bionic" would not round trip.
 +        return "-android"
      else
          return string("-", lc)

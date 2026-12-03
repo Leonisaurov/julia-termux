@@ -9,6 +9,52 @@
 
 ---
 
+## 2026-12-03 — preflight de las cuatro arquitecturas Termux
+
+El paquete publicado y las pruebas completas siguen siendo **aarch64**. Se
+inició la ampliación para no dejar fuera `x86_64`, `i686` y `arm` (ARMv7). La
+receta ahora elige un `BUILD_TRIPLET` Android por arquitectura y conserva
+SuiteSparse de Termux en las dos variantes de 64 bits. Los índices Termux de
+`arm` e `i686` no contienen el paquete `suitesparse`; en esas arquitecturas la
+receta usa el SuiteSparse que Julia construye desde su fuente fijada.
+
+Validaciones sin compilar Julia ni LLVM:
+
+- `scripts/check-architecture-config.sh`: pasó para los cuatro mappings y sus
+  dependencias de SuiteSparse.
+- `scripts/architecture-dependency-preflight.sh`: resolvió la receta contra
+  todos los índices Termux actuales: 72 paquetes en `aarch64`, 72 en `x86_64`,
+  70 en `i686` y 70 en `arm`.
+- El parche `contrib-normalize_triplet.py.patch` aplicó sobre el tarball Julia
+  1.12.6 fijado por hash; el normalizador reconoce los triples Bionic de 64 bits
+  y `armv7a-unknown-linux-androideabi24`.
+- Con el Julia 1.12.6 ya instalado en el entorno, apliqué el parche exacto de
+  `base/binaryplatforms.jl` a una copia temporal y probé parse + round-trip de
+  los cuatro triplets. La prueba detectó y corrigió el spelling de ARMv7: el
+  sufijo correcto es `armv7l-linux-androideabihf-cxx11` (sin guion entre
+  `android` y `eabihf`). No compiló Julia ni LLVM.
+- Se agregó `.github/workflows/preflight-termux-architectures.yml` para repetir
+  en cada cambio la comprobación barata del cierre en CI.
+- El build workflow conserva como restore-key el runtime aarch64 medido el
+  2026-11-30 (`julia-deb-v2-aarch64-3c2d3de9…`): las variables resultantes de
+  esa arquitectura no cambian, así que su smoke puede reutilizarlo sin compilar
+  Julia/LLVM otra vez.
+
+Estas comprobaciones no validan la ABI Bionic ni la generación de sysimage. Los
+paquetes `x86_64`, `i686` y `arm` aún no están construidos ni ejecutados; faltan
+el builder por target, smoke en rootfs/Android y cachés/artefactos JLL propios
+por arquitectura. El AVD x86_64 existente solo probó el runtime ARM64 bajo
+PRoot/QEMU. Intenté ejecutar `scripts/rehearse-recipe.sh` en el entorno cloud,
+pero su overlay tenía 42 MB libres y no pudo desempaquetar la fuente completa;
+el gate terminó por falta de espacio, antes de configurar o compilar. No borré
+los rootfs/depot grandes que ya había en `/tmp`.
+
+El índice estable actual de Termux responde para las cuatro arquitecturas de la
+tabla; `binary-riscv64` no está publicado en `termux-main stable`, así que no
+forma parte de esa matriz de paquetes.
+
+---
+
 ## Resumen actual
 
 Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
@@ -47,18 +93,21 @@ ese run.
 
 La batería completa de r7 pasó **27/27 checks** en un rootfs Bionic ARM64
 (`46755101689`); el usuario confirmó antes el first-run cache-only de FFTW y
-oneTBB en Termux físico. Falta ejecutar la batería completa r8 en Android y
-validar los otros 37 overrides y consumidores. La aceptación r8 amplía el stack
+oneTBB en Termux físico. La aceptación r9 pasó 22 raíces desde un depot limpio
+en rootfs Bionic (`46811238184`) y en un AVD Android API 35 x86_64 con el guest
+ARM64 bajo PRoot/QEMU (`47108083434`). Falta probar la batería r9 en un teléfono
+físico y validar los otros 37 overrides y consumidores. La aceptación r8 amplió el stack
 con BLAS, FFTW Float64/Float32 y varias transformadas, allocator de oneTBB,
 JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots. Los smokes nativos de
 GMP/MPFR, zlib, libssh2, curl/OpenSSL/nghttp2 y 7zip están en
 `scripts/device-smoke.sh`.
 
-El runner cloud no tiene `/dev/kvm`, `emulator` ni `adb`; no fue posible
-ejecutar un AVD Android aquí. CI corre ELF Bionic ARM64 en CPU ARM64 nativa y
-comprueba ABI/usuariospace, no el kernel Android ni la instalación en un teléfono.
-El workflow de expansión reutiliza el runtime publicado y limita la
-precompilación a un job para controlar RSS; no reconstruye Julia ni LLVM.
+El entorno local de desarrollo no tiene `/dev/kvm`, `emulator` ni `adb`; la
+validación Android se ejecuta en GitHub Actions, donde sí se habilitó KVM. El
+rootfs ARM64 en runner y el guest ARM64 en AVD validan ABI/usuariospace, pero
+no sustituyen una instalación en un teléfono físico. El workflow de expansión
+reutiliza el runtime publicado y limita la precompilación a un job para controlar
+RSS; no reconstruye Julia ni LLVM.
 
 La primera corrida r7 (`46752665138`) falló antes del smoke porque la suma de
 release incluía el sidecar y el workflow no lo descargaba. Tras descargar todos
@@ -71,10 +120,9 @@ final (`46755101689`) verificó los assets y pasó 27/27, incluidos
 y los tags `ccall`, `llvmcall`, `regex` y `sysinfo`. El stress `threads` se
 omite por su alto RSS; hay checks de hilos más pequeños.
 
-El job usa un runner ARM64 con rootfs Termux/Bionic, un solo job/hilo y límite
-de 2.5 GB RSS; no descarga un emulador y no compila Julia desde fuentes. Esto
-valida la ABI Bionic sobre el kernel Linux del runner, no el kernel Android del
-teléfono. El gate de receta también pasa dentro del prefijo materializado de CI;
+El job de r7 usó un runner ARM64 con rootfs Termux/Bionic, un solo job/hilo y límite
+de 2.5 GB RSS; no compiló Julia desde fuentes. Esto validó la ABI Bionic sobre el
+kernel Linux del runner, no el kernel Android. El gate de receta también pasa dentro del prefijo materializado de CI;
 en el contenedor de desarrollo local no puede ejecutarse con el prefijo Android
 predeterminado. Al añadir la suite dedicada, la primera corrida (`46757244532`)
 se detuvo porque el gate detectó un `find | grep -q` en el nuevo check; se
@@ -163,12 +211,13 @@ además de validar los otros 37 overrides y consumidores.
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Sin cambios; smoke histórico 21/21 |
-| Candidata Bionic actual | r8; `.deb`, pacman, bundle, sidecar y checksums en la [release](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8) |
-| Paquetes con caché incluida | FFTW, oneTBB, JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots; 70 dependencias en total |
+| Candidata Bionic actual | r9; `.deb`, pacman, bundle, sidecar y checksums en la [release](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9) |
+| Paquetes con caché incluida | FFTW, oneTBB, JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots, incluidos en r9 |
 | Artefactos nativos Bionic | FFTW y oneTBB con URLs y SHA256 fijados; otros runtime nativos vienen de Termux |
-| Aceptación ampliada | Run `46785536446`: depot limpio, carga estricta y 0 cachés creadas durante el smoke |
-| Smoke completo de dispositivo | r7 pasó 27/27 en rootfs ARM64/Bionic (`46755101689`); falta correr r8 en Android físico |
-| First-run físico | El usuario confirmó r7 cache-only para FFTW/oneTBB; r8 aún no probado en teléfono |
+| Aceptación ampliada | r9 pasó en rootfs ARM64/Bionic (`46811238184`) y AVD Android API 35 (`47108083434`), con depot limpio y carga estricta |
+| Smoke completo de dispositivo | r7 pasó 27/27 en rootfs ARM64/Bionic (`46755101689`); falta probar r9 en teléfono físico |
+| First-run físico | El usuario confirmó r7 cache-only para FFTW/oneTBB; la batería r9 física sigue pendiente |
+| Arquitecturas Termux | La receta y cierre de dependencias cubren las cuatro; runtime validado/publicado sigue solo aarch64 |
 | Overrides restantes | 37 consumidores pendientes de validación |
 
 ## 2026-12-01 — Implementar piloto de cachés bajo demanda
@@ -355,7 +404,7 @@ morir en `llvm-min-tblgen: Exec format error`. Hoy:
   `workflow_dispatch` (`publish`); un run verde no mueve ningún puntero de
   release.
 - **Contrato de caché del artefacto**:
-  `julia-deb-v1-aarch64-${sha}-${repo_stamp}-${hashFiles('packages/julia/**')}`.
+  `julia-deb-v2-aarch64-${hashFiles('packages/julia/**')}-${sha}-${repo_stamp}`.
 - **Salida triple** (el usuario gestiona Termux con pacman): `.deb`,
   `.pkg.tar.xz` y un bundle.
 

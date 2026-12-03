@@ -14,7 +14,24 @@ TERMUX_PKG_HOSTBUILD=false
 # versioned soname, while Julia's source asks the loader for the glibc-style
 # versioned names by literal - see termux_link_soname_aliases below, which
 # derives the aliases from the source rather than from this comment.
-TERMUX_PKG_DEPENDS="7zip, ca-certificates, curl, libc++, libgit2, libgmp, libmpfr, libnghttp2, libopenblas, libssh2, openssl, pcre2, suitesparse, zlib"
+TERMUX_PKG_DEPENDS="7zip, ca-certificates, curl, libc++, libgit2, libgmp, libmpfr, libnghttp2, libopenblas, libssh2, openssl, pcre2, zlib"
+# Termux does not publish SuiteSparse for its 32-bit ARM or x86 repositories.
+# Julia can build its pinned SuiteSparse from source there; the 64-bit Termux
+# repositories provide the compatible system package, which keeps those builds
+# smaller and lets the runtime share the package-managed libraries.
+case "${TERMUX_ARCH:-aarch64}" in
+	aarch64|x86_64)
+		TERMUX_JULIA_USE_SYSTEM_SUITESPARSE=1
+		TERMUX_PKG_DEPENDS+=", suitesparse"
+		;;
+	arm|i686)
+		TERMUX_JULIA_USE_SYSTEM_SUITESPARSE=0
+		;;
+	*)
+		echo "unsupported Termux architecture for Julia: ${TERMUX_ARCH:-<unset>}" >&2
+		exit 1
+		;;
+esac
 # The build tools are not implicit here: the deps/ build downloads and patches
 # tarballs (curl, xz for .tar.xz), Make.inc calls contrib/relative_path.py to
 # compute the loader's DEP_LIBS rpath strings (python), and termux_step_patch_package
@@ -60,18 +77,21 @@ TERMUX_PKG_UNDEF_SYMBOLS_FILES="
 # and fails the CI lint at -S error (measured, run 38167513434).
 #
 # Make.inc:1380 derives the triplet from the host compiler's -dumpmachine through
-# contrib/normalize_triplet.py, and this build runs on an Ubuntu arm64 runner, so that answers
-# aarch64-linux-gnu and the host platform came out glibc - which is why every JLL cheerfully
-# downloads the glibc artifact and then cannot load it.  The port's normalize_triplet patch
-# rewrites an android triplet to -gnu for the opposite reason (measured: the sysimage build died
-# when the triplet could not be parsed at all, run 37841320064); base-binaryplatforms.jl.patch now
-# teaches the grammar android => libc="bionic", so that rewrite is no longer what we want and the
-# value is set here instead of derived.
+# contrib/normalize_triplet.py. That normalizer does not preserve Bionic, and
+# clang's 32-bit ARM triple also spells the architecture `armv7a` and libc
+# `androideabi`. Build the Bionic BinaryPlatforms triplet explicitly for each
+# Termux architecture so package selection never mistakes Android for glibc.
 #
 # Keep it in the form the script would emit: arch-platform-libc[-callabi][-libgfortranN][-cxxNN].
 # No libgfortran tag on purpose: Bionic has no libgfortran, and base/Makefile asks the loader for
 # it without ALLOW_FAILURE when the tag is present.
-BUILD_TRIPLET_OVERRIDE="BB_TRIPLET_LIBGFORTRAN_CXXABI=aarch64-linux-android-cxx11"
+case "${TERMUX_ARCH:-aarch64}" in
+	aarch64) JULIA_TERMUX_TRIPLET="aarch64-linux-android-cxx11" ;;
+	x86_64) JULIA_TERMUX_TRIPLET="x86_64-linux-android-cxx11" ;;
+	i686) JULIA_TERMUX_TRIPLET="i686-linux-android-cxx11" ;;
+	arm) JULIA_TERMUX_TRIPLET="armv7l-linux-androideabihf-cxx11" ;;
+esac
+BUILD_TRIPLET_OVERRIDE="BB_TRIPLET_LIBGFORTRAN_CXXABI=${JULIA_TERMUX_TRIPLET}"
 
 termux_step_pre_configure() {
 	mkdir -p "${TERMUX_PKG_SRCDIR}/deps/patches"
@@ -136,7 +156,7 @@ USE_SYSTEM_LIBSSH2 := 1
 USE_SYSTEM_NGHTTP2 := 1
 USE_SYSTEM_CURL := 1
 USE_SYSTEM_LIBGIT2 := 1
-USE_SYSTEM_LIBSUITESPARSE := 1
+USE_SYSTEM_LIBSUITESPARSE := ${TERMUX_JULIA_USE_SYSTEM_SUITESPARSE}
 USE_SYSTEM_BLAS := 1
 USE_SYSTEM_LAPACK := 1
 USE_SYSTEM_LIBM := 1
@@ -161,8 +181,9 @@ USE_BLAS64 := 0
 # Build Julia's own libblastrampoline; it forwards to $PREFIX/lib/libopenblas.so.
 USE_SYSTEM_LIBBLASTRAMPOLINE := 0
 
-# aarch64 uses Julia's own assembly task switching (JL_HAVE_ASM), so libunwind
-# is neither needed nor portable here.
+# Julia 1.12 has native assembly task switching on all four Termux CPUs (x86,
+# x86_64, ARMv7 and AArch64), so it does not need the non-portable libunwind
+# dependency on Bionic.
 DISABLE_LIBUNWIND := 1
 # Android has no perf(1) JIT sampling interface for LLVM to hook into.
 USE_PERF_JITEVENTS := 0

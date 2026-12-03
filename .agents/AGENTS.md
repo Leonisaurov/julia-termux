@@ -6,15 +6,19 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
 
 ## Entorno y límites
 
-- El objetivo es Julia 1.12.6 sobre Termux/Bionic aarch64. Los paquetes se
-  preparan en CI ARM64 y se instalan en el teléfono; no hagas precompilación
+- El paquete estable y la candidata actualmente verificados son Julia 1.12.6
+  sobre Termux/Bionic aarch64. La ampliación de receta contempla también
+  `x86_64`, `i686` y `arm` (ARMv7), pero no declares esos paquetes soportados
+  hasta compilar y pasar smoke en cada arquitectura. No hagas precompilación
   pesada de Julia en el dispositivo.
 - El runner ARM64 de CI valida ELF, linker y ABI Bionic sobre kernel Linux. No
   equivale a una prueba de Android físico ni de su kernel.
 - Conserva las diferencias entre la release estable y la candidata Bionic.
   Revisa tag, commit y run antes de describir un paquete como publicado.
 - Antes de lanzar CI, pasa `bash scripts/lint-workflows.sh` y
-  `bash scripts/rehearse-recipe.sh`. No modifiques `packages/**` durante un run
+  `bash scripts/check-architecture-config.sh` y
+  `bash scripts/rehearse-recipe.sh`. El preflight de dependencias de cuatro
+  arquitecturas no sustituye pruebas del runtime. No modifiques `packages/**` durante un run
   que mida otra hipótesis: esos cambios invalidan la caché cara de Julia.
 - La expansión de bibliotecas reutiliza el runtime publicado. Mantén un solo
   job de precompilación y los límites de memoria fijados en `scripts/tcr`.

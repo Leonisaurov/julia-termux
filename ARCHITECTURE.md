@@ -740,19 +740,21 @@ lint (Static gate, sin compilar)  ->  build (.deb)  ->  bundle (.pkg.tar.xz + ta
 ### 6.2 Caché: el contrato es sobre el artefacto, no sobre el árbol
 
 ```
-julia-deb-v1-aarch64-<tp_sha>-<repo_stamp>-<hashFiles('packages/julia/**')>
-                                                       (build-package.yml:218,439)
+julia-deb-v2-aarch64-<hashFiles('packages/julia/**')>-<tp_sha>-<repo_stamp>
+                                                       (build-package.yml:243,549)
 ```
 
 Los tres componentes son las tres cosas que cambian el binario resultante:
 
-1. `tp_sha`: el commit de `termux-packages` clonado en `--depth 1`
-   (`build-package.yml:189-191`). No se pinea: un bump del framework de build
+1. `hashFiles('packages/julia/**')`: la receta **y cada uno de sus 28 parches**;
+   se antepone para que `restore-keys` pueda reusar el mismo build si solo
+   cambió el entorno del runner.
+2. `tp_sha`: el commit de `termux-packages` clonado en `--depth 1`
+   (`build-package.yml:198-200`). No se pinea: un bump del framework de build
    cambia el paquete.
-2. `repo_stamp`: los primeros 16 hex del SHA-256 del índice `Packages` descargado
-   por el action (`build-package.yml:199-202`). Cualquier librería movida en el
+3. `repo_stamp`: los primeros 16 hex del SHA-256 del índice `Packages` descargado
+   por el action (`build-package.yml:208-211`). Cualquier librería movida en el
    repo de Termux cambia lo que se produce.
-3. `hashFiles('packages/julia/**')`: la receta **y cada uno de sus 28 parches**.
 
 Y el árbol de trabajo **deliberadamente no se cachea** (`build-package.yml:204-212`):
 termux-packages borra `$TERMUX_PKG_SRCDIR` al empezar toda build
@@ -763,9 +765,12 @@ produce un artefacto deshonesto. Un artefacto reconstruido es el resultado
 honesto; la caché de artefacto es lo que hace gratis repetir una receta sin
 cambios.
 
-Consecuencia económica: **tocar la receta o cualquier `*.patch` paga ~45-52 min de
-reconstrucción** (`PROGRESS.md`). Mientras un run mide una hipótesis, `packages/**`
-no se toca. Y `concurrency.group = <workflow>-<ref>` con
+Consecuencia económica: tocar la receta o cualquier `*.patch` normalmente paga
+~45-52 min de reconstrucción (`PROGRESS.md`). Hay una única excepción documentada
+en `build-package.yml`: el restore-key del artefacto aarch64 del 2026-11-30, cuya
+configuración de compilación no cambia con la selección explícita de arquitectura;
+el smoke/inspección posteriores siguen siendo obligatorios. Mientras un run mide
+una hipótesis, `packages/**` no se toca. Y `concurrency.group = <workflow>-<ref>` con
 `cancel-in-progress: true` (`build-package.yml:35-37`) convierte un push en la
 cancelación del run en curso.
 
@@ -893,7 +898,36 @@ con `HostPlatform() == bionic` sigue pendiente: la release no incluye el parche 
   consumidores JLL pasen la verificación descrita en `PLAN-plataforma-bionic.md`.
 - Divergencia aceptada: el `.deb` no trae docs HTML, porque `install` no debe
   depender de la red (§5.2).
-- Solo **aarch64**.
+- El artefacto de producción sigue siendo **aarch64**. La receta selecciona
+  triplets para los cuatro targets Termux (`aarch64`, `x86_64`, `i686`, `arm`),
+  pero los otros tres requieren build y smoke propios antes de considerarse
+  compatibles; véase §12.
+
+---
+
+## 12. Cobertura por arquitectura Termux
+
+Termux publica paquetes para `aarch64`, `arm` (ARMv7), `i686` y `x86_64`. Julia
+1.12.6 incluye esos cuatro targets en `Make.inc`, `task.c` y
+`base/binaryplatforms.jl`; esto permite intentar builds, pero no demuestra que
+este port Bionic funcione en cada uno. El estado del artefacto y la evidencia se
+registran por separado:
+
+| Termux | Triplet de Julia usado por la receta | SuiteSparse | Estado runtime |
+|---|---|---|---|
+| `aarch64` | `aarch64-linux-android-cxx11` | paquete Termux | probado/publicado |
+| `x86_64` | `x86_64-linux-android-cxx11` | paquete Termux | falta build y smoke |
+| `i686` | `i686-linux-android-cxx11` | incluida desde la fuente de Julia | falta build y smoke |
+| `arm` | `armv7l-linux-androideabihf-cxx11` | incluida desde la fuente de Julia | falta build y smoke |
+
+`scripts/check-architecture-config.sh` verifica el mapping local y
+`preflight-termux-architectures.yml` comprueba el cierre de dependencias de los
+índices Termux sin compilar. Ninguna de las dos pruebas valida ABI, linker,
+generación de sysimage ni ejecución del runtime. Para declarar una arquitectura
+lista, hay que construir el paquete con LLVM en el mismo target, probarlo en
+rootfs Bionic con cachés estrictas y completar un smoke Android/emulador adecuado.
+Las imágenes de Julia `.ji`/`.so` y los artefactos JLL son específicos de la
+arquitectura y también necesitan un sidecar propio.
 
 Candidatos del tramo siguiente, ya medidos y descartados/afirmados
 (`PROGRESS.md` "Tramo siguiente"):
@@ -986,7 +1020,7 @@ verificado con grep antes de borrar). Queda lo que sí sigue viviendo:
 
 | Fichero | Estado |
 |---|---|
-| `scripts/install-deps.sh` | instala deps a mano con patrones HTTP de la época cross; `device-smoke.sh:56-57` reserva su ruta pero **no la invoca** |
+| `scripts/install-deps.sh` | toma las dependencias de `packages/julia/build.sh` para la arquitectura Termux local; no la invoca `device-smoke.sh:56-57` ni el build de CI |
 | `.github/actions/zram/` | swap comprimido del runner; en uso desde 2026-10-09 como red de memoria del job `build`, con `continue-on-error` para que nunca cueste el build |
 | `ndk-patches/29/` | directorio vacío del NDK cross |
 | `tasks/`, `trace-dl/` | notas y trazas de sesiones anteriores |

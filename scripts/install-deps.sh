@@ -1,29 +1,27 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
 
-# install-deps.sh - Instala dependencias de Termux para build de Julia
-# Ejecutable en Termux. En CI, termux-packages instala sus propias
-# dependencias dentro del package-builder; no se deben descargar .deb con
-# comodines HTTP (curl no expande esos patrones).
+# install-deps.sh - instala las dependencias declaradas por la receta de Julia
+# en el Termux del usuario. En CI, termux-packages instala su propio cierre.
 
 TERMUX_PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+TERMUX_ARCH="${TERMUX_ARCH:-$(dpkg --print-architecture)}"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+source "$REPO_ROOT/packages/julia/build.sh"
+mapfile -t DEPS < <(
+	printf '%s\n%s\n' "$TERMUX_PKG_DEPENDS" "$TERMUX_PKG_BUILD_DEPENDS" |
+	tr ',' '\n' |
+	sed 's/^ *//; s/ *$//; s/[<>(].*$//; s/\*.*$//' |
+	grep -v '^$' |
+	sort -u
+)
 
 echo "=== Installing Termux dependencies for Julia build ==="
-
-DEPS=(
-  llvm libllvm-static flang
-  libopenblas blas-openblas
-  suitesparse
-  arpack-ng
-  libgmp libmpfr
-  zlib openssl
-  libssh2 libgit2
-  curl libnghttp2
-  pcre2 utf8proc
-  libuv p7zip
-  patchelf lld which
-  libandroid-support
-)
+echo "Termux architecture: $TERMUX_ARCH"
+if [ "$TERMUX_JULIA_USE_SYSTEM_SUITESPARSE" = 0 ]; then
+	echo "SuiteSparse will be built from Julia's pinned sources on this architecture."
+fi
 
 command -v pkg >/dev/null 2>&1 || {
   echo "ERROR: pkg no está disponible; ejecute este script dentro de Termux." >&2

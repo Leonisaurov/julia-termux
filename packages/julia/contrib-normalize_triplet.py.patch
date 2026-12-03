@@ -24,21 +24,25 @@
 # Bionic has no libgfortran at all, so no version is claimed, exactly as for musl.
 --- a/contrib/normalize_triplet.py
 +++ b/contrib/normalize_triplet.py
-@@ -9,6 +9,19 @@
+@@ -9,6 +9,23 @@
      print("Usage: {} <host triplet> [<gcc version>] [<cxxabi11>]".format(sys.argv[0]))
      sys.exit(1)
  
 +# Termux/Bionic port: clang on Android answers `-dumpmachine` with a four-field
-+# triple ending in "-android<api level>", which none of the tables below knows,
-+# so the match fails and this script prints its complaint to stdout.  Make.inc
++# triple ending in "-android<api level>" (or "-androideabi<api level>" on ARMv7),
++# which none of the tables below knows, so the match fails and this script prints
++# its complaint to stdout. ARMv7 also uses the Clang spelling `armv7a` while
++# Julia's platform tables use `armv7l`. Make.inc
 +# captures that stdout without looking at the exit status and base/Makefile
 +# embeds it as `const BUILD_TRIPLET`, so the sysimage build dies in
 +# binaryplatforms.jl trying to parse it.  Bionic is a Linux userland and
 +# ArtifactHub publishes no android platform, so the closest triplet this
 +# grammar can express is linux-gnu; the API level is not part of any triplet
 +# grammar, so it is dropped here rather than re-mangled one layer lower.
-+android_triplet = bool(re.search(r"-android\d*$", sys.argv[1]))
++android_triplet = bool(re.search(r"-android(?:eabi)?\d*$", sys.argv[1]))
 +if android_triplet:
++    sys.argv[1] = re.sub(r"^armv7a-", "armv7l-", sys.argv[1])
++    sys.argv[1] = re.sub(r"-androideabi\d*$", "-gnueabihf", sys.argv[1])
 +    sys.argv[1] = re.sub(r"-android\d*$", "-gnu", sys.argv[1])
 +
  arch_mapping = {

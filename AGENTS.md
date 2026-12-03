@@ -19,6 +19,13 @@ El build corre **on-device en modo nativo de termux-packages** sobre un runner
 `ubuntu-24.04-arm`, orquestado por `.github/workflows/build-package.yml` y
 materializado por `.github/actions/termux-builder/action.yml`.
 
+El pipeline que publica y valida el paquete sigue limitado a **aarch64**. La
+receta mapea además `x86_64`, `i686` y `arm` (ARMv7), y
+`preflight-termux-architectures.yml` resuelve sus dependencias; ese preflight no
+demuestra que Julia compile o funcione en esas arquitecturas. No cambies el
+estado de soporte ni publiques esos binarios sin build y smoke nativos/QEMU por
+arquitectura.
+
 - **Host == target.** `build-package.sh` activa su rama on-device porque el
   action crea `/system/bin/app_process` (`action.yml:51-52`). Con host == target,
   el `clang` de Termux es el compilador real y por eso el **LLVM bundled**
@@ -61,7 +68,7 @@ materializado por `.github/actions/termux-builder/action.yml`.
   ciegas.
 - El teléfono no compila Julia/LLVM desde fuentes: solo descarga e instala el
   runtime ya compilado. Pkg puede precompilar paquetes Julia descargados durante
-  su primer uso. La candidata r8 incluye cachés precompiladas de Pkg y del set
+  su primer uso. La candidata r9 incluye cachés precompiladas de Pkg y del set
   FFTW/oneTBB/JSON/StaticArrays/StatsBase/Unitful/DataFrames/Roots; no contiene
   cachés para todo el ecosistema Julia. El último
   rebuild del runner tardó 66 min (75 min el workflow); el hit de caché tardó
@@ -71,6 +78,7 @@ materializado por `.github/actions/termux-builder/action.yml`.
 
 ```bash
 bash scripts/lint-workflows.sh   # YAML parseable + bash -n en cada run: + uses: locales
+bash scripts/check-architecture-config.sh # triplets y SuiteSparse para las cuatro arquitecturas
 bash scripts/rehearse-recipe.sh  # el gate completo; replay de parches y configure + sondas
 ```
 
@@ -88,10 +96,12 @@ fallo" de `PROGRESS.md`).
   curso lo cancela.** No canceles "para limpiar la cola": mata el run que estás
   validando.
 - La clave de caché del artefacto es
-  `julia-deb-v1-aarch64-<tp_sha>-<repo_stamp>-<hashFiles('packages/julia/**')>`
-  (`build-package.yml:182,336`). **Tocar la receta o cualquier `*.patch` paga
-  un rebuild completo** (66 min medidos en el último run). Mientras un run esté
-  midiendo una hipótesis, no modifiques `packages/**`.
+  `julia-deb-v2-aarch64-<hashFiles('packages/julia/**')>-<tp_sha>-<repo_stamp>`
+  (`build-package.yml:182,336`). Tocar la receta o cualquier `*.patch` suele
+  pagar un rebuild completo (66 min medidos); solo usa un restore-key de un
+  artefacto anterior cuando la configuración binaria es demostrablemente
+  idéntica y los gates posteriores vuelven a validar el payload. Mientras un
+  run esté midiendo una hipótesis, no modifiques `packages/**`.
 
 ## Publicación y salida
 
@@ -145,7 +155,7 @@ dlopens`.
 ## Estado actual
 
 `PROGRESS.md` es la fuente fechada para releases, commits, run IDs y pruebas. La
-pre-release de fábrica más reciente es r8; registra una nueva expansión sólo
+pre-release de fábrica más reciente es r9; registra una nueva expansión sólo
 después de completar CI y publicar sus assets. CI valida ELF Bionic ARM64 en
 rootfs con kernel Linux, no en un teléfono Android. La aceptación física y los
 overrides aún no validados deben permanecer como pendientes hasta tener evidencia.

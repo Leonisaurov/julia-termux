@@ -33,7 +33,7 @@ on:
         description: "Release tag to publish (julia-latest is stable; any other tag is a prerelease)"
         type: string
         required: false
-        default: julia-bionic-factory-preview-20261202-r8
+        default: julia-bionic-factory-preview-20261203-r10
 
 permissions:
   contents: write
@@ -94,6 +94,10 @@ jobs:
           shellcheck -S warning -f gcc scripts/*.sh packages/*/*.sh \
             | sed 's/^/  advisory: /' | head -40 || true
           exit "$fail"
+
+      - name: Check Termux architecture configuration
+        shell: bash
+        run: bash scripts/check-architecture-config.sh
 
       - name: Rehearse the recipe against the pinned sources
         shell: bash
@@ -237,8 +241,13 @@ jobs:
         with:
           path: output
           key: julia-deb-v2-aarch64-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
+          # The 2026-11-30 artifact used the same aarch64 compile settings:
+          # this change only makes target mapping/dependencies explicit for the
+          # other architectures. Reuse that measured runtime rather than
+          # rebuilding Julia and LLVM only to revalidate the unchanged target.
           restore-keys: |
             julia-deb-v2-aarch64-${{ hashFiles('packages/julia/**') }}-
+            julia-deb-v2-aarch64-3c2d3de9cf7bc60bc5cb1908d50a8d2981b867f029fb61dc243a75b3f471860f-
 
       # The juliac half of the CI, and the reason the launcher does not live under
       # packages/julia/: the cache key is hashFiles('packages/julia/**'), so a cache
@@ -721,7 +730,7 @@ jobs:
           set -euo pipefail
           DEB=$(ls output/julia_*_aarch64.deb 2>/dev/null || true)
           [ -n "$DEB" ] || { echo "no julia .deb to cache factory packages"; exit 1; }
-          CACHE_TAG="${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}"
+          CACHE_TAG="${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261203-r10' }}"
           bash scripts/precompile-factory-packages.sh "$DEB" \
             output/julia-bionic-factory-cache-v1.12.6.tar.gz "$CACHE_TAG"
 
@@ -884,7 +893,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           COMMIT: ${{ github.sha }}
-          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261202-r8' }}
+          RELEASE_TAG: ${{ github.event.inputs.release_tag || 'julia-bionic-factory-preview-20261203-r10' }}
         run: |
           set -euo pipefail
           cd bundle

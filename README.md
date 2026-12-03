@@ -1,7 +1,8 @@
-# Julia para Termux (aarch64)
+# Julia para Termux / Android (paquete verificado aarch64)
 
-Port de **Julia v1.12.6** a Termux/Android aarch64 usando el build system de
-`termux-packages`. El build corre en **CI sobre un runner arm64**
+Port de **Julia v1.12.6** a Termux/Android usando el build system de
+`termux-packages`. El paquete que hoy se distribuye y se ha probado es aarch64.
+El build vigente corre en **CI sobre un runner arm64**
 (`ubuntu-24.04-arm`) que materializa un prefijo Termux real: es el modo
 **on-device** de termux-packages, con **host == target** y el `clang` de Termux
 como compilador. **No es cross-compilación.**
@@ -15,11 +16,14 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
 
 ## Qué es y qué no es
 
-- **Única arquitectura de paquete: aarch64 (ARM64).** El workflow fija
-  `ARCH=aarch64` y solo publica `.deb`, pacman y bundle con ese triplet. No hay
-  builds de ARMv7/32-bit (`arm`), x86_64 ni x86 de 32 bits (`i686`). El AVD
-  x86_64 de CI prueba el artefacto ARM64 dentro de un guest Bionic mediante
-  PRoot/QEMU; no es una build x86_64 de Julia.
+- **Paquete descargable actual: aarch64 (ARM64).** La receta ahora asigna
+  triplets Bionic para las cuatro arquitecturas que publica Termux: `aarch64`,
+  `x86_64`, `i686` y `arm` (ARMv7). El preflight confirma que sus dependencias
+  están disponibles; todavía faltan compilar y pasar smoke de Julia para las
+  otras tres antes de ofrecer paquetes para ellas. En `arm` e `i686`, SuiteSparse
+  se compila desde la fuente fijada de Julia porque Termux no publica ese
+  paquete para esos dos índices. El AVD x86_64 de CI probó el artefacto ARM64
+  dentro de un guest Bionic mediante PRoot/QEMU; no es una build x86_64 de Julia.
 - Receta declarativa de termux-packages en `packages/julia/build.sh`
   (`TERMUX_PKG_VERSION=1.12.6`, `packages/julia/build.sh:6`), con 28 parches
   `*.patch` junto a la receta y 2 en `packages/julia/patches/deps/`.
@@ -57,8 +61,9 @@ en modo cache-only, verificó checksums y empaquetó el bundle (`46785536446`). 
 release se creó desde ese artefacto validado (`46789206641`). La batería completa
 de r7 pasó **27/27 checks** en rootfs Bionic ARM64 (`46755101689`), y el usuario
 confirmó previamente el first-run cache-only de FFTW/oneTBB en Termux físico.
-Todavía falta ejecutar la batería completa r8 en el teléfono y validar los otros
-37 overrides y consumidores.
+La expansión r9 añadió 22 raíces y pasó en el run `46811238184`; el AVD Android
+pasó la misma aceptación en `47108083434`. Todavía falta ejecutar la batería r9
+completa en un teléfono físico y validar los otros 37 overrides y consumidores.
 
 La aceptación ampliada ejercita BLAS, FFTW Float64/Float32 y varios tipos de
 transformada, allocator de oneTBB, JSON, StaticArrays, StatsBase, Unitful,
@@ -90,6 +95,7 @@ teléfono físico.
 | Smoke completo sobre assets r7 | Run `46755101689`: 27 pass / 0 fail en rootfs Bionic ARM64; se omite `threads` por RSS |
 | Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: modo offline, cachés estrictas y depot limpio; pasó |
 | Smoke de bibliotecas de fábrica | Run `47108083434`: 22 raíces, carga estricta en guest ARM64 Android y depot vacío |
+| Arquitecturas Termux | La receta y cierre de dependencias cubren `aarch64`, `x86_64`, `i686` y `arm`; runtime probado/publicado sigue siendo solo `aarch64` |
 | Termux físico | El usuario confirmó FFTW/oneTBB en pruebas previas; falta probar la batería completa r9 y otros 37 overrides |
 | Otros overrides | 37 consumidores pendientes de validación |
 
@@ -105,6 +111,7 @@ la corrida de publicación tardó 12 min. El gate estático local responde en se
 
 ```bash
 bash scripts/lint-workflows.sh    # YAML parseable + bash -n en cada run: + uses: locales
+bash scripts/check-architecture-config.sh # triplets y SuiteSparse para los cuatro targets
 bash scripts/rehearse-recipe.sh   # el gate completo: replay de parches y configure + sondas
 ```
 
@@ -166,7 +173,7 @@ directorio que el loader no mira. El detalle con marcas de tiempo está en
 El rebuild nativo tardó 66 min en el runner y el workflow completo 75 min; con
 cache hit, la corrida de publicación tardó 12 min. Un teléfono de 11 GB no
 alcanza para compilar Julia desde fuentes. El paquete lleva Julia, sus bibliotecas
-nativas y las cachés de las stdlibs construidas en CI. La candidata r8 descarga
+nativas y las cachés de las stdlibs construidas en CI. La candidata r9 descarga
 bajo demanda los artefactos nativos FFTW/oneTBB y las imágenes Julia
 precompiladas del conjunto fijado; otras dependencias Julia que se añadan
 después todavía pueden necesitar precompilarse.
@@ -174,10 +181,10 @@ después todavía pueden necesitar precompilarse.
 ## Descargar e instalar la candidata bionic
 
 En el shell predeterminado de Termux (fish), descarga el `.deb` y sus checksums desde la
-[pre-release r8](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8):
+[pre-release r9](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9):
 
 ```fish
-set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261202-r8
+set BASE https://github.com/Leonisaurov/julia-termux/releases/download/julia-bionic-factory-preview-20261202-r9
 curl -fL "$BASE/julia_1.12.6_aarch64.deb" -o julia_1.12.6_aarch64.deb
 curl -fL "$BASE/SHA256SUMS.txt" -o SHA256SUMS.txt
 grep '  julia_1.12.6_aarch64.deb$' SHA256SUMS.txt | sha256sum -c -
@@ -249,7 +256,7 @@ rm -rf "$WORK"
 ```
 
 Ese comando cubre el caso mínimo FFTW/oneTBB. Para probar el conjunto ampliado
-que publica r8 —JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots,
+que publica r9 —JSON, StaticArrays, StatsBase, Unitful, DataFrames y Roots,
 además de FFTW/oneTBB— clona el repositorio y ejecuta:
 
 ```fish
@@ -272,10 +279,11 @@ termina `FFTW + oneTBB cache-only first-run: PASS`. En CI, la batería completa
 de r7 pasó con `bash scripts/device-smoke.sh <bundle> --network --runtests`
 (`46755101689`): **27 pass / 0 fail** sobre rootfs Bionic ARM64. La aceptación
 ampliada r8 pasó en `46785536446`: cargó 70 dependencias cacheadas desde un depot
-limpio con carga estricta y sin crear cachés durante el smoke. CI limita Julia a un
-job/hilo y 2.5 GB de RSS; se omite el tag de estrés `threads` por su consumo. El
-rootfs comprueba ABI Bionic/ARM64, pero no reproduce el kernel Android. Falta la
-batería completa r8 en un teléfono y validar los otros 37 overrides y consumidores.
+limpio con carga estricta y sin crear cachés durante el smoke. La aceptación r9
+con 22 raíces pasó en `46811238184` y en el AVD de `47108083434`. CI limita Julia
+a un job/hilo y 2.5 GB de RSS; se omite el tag de estrés `threads` por su consumo.
+Falta la batería completa r9 en un teléfono y validar los otros 37 overrides y
+consumidores.
 
 ## Cómo instalar la release estable actual
 
@@ -360,7 +368,10 @@ proceso de prueba para proteger el resto del sistema.
 - Salida del teléfono: no hay `libgcc_s`/`libgfortran`/`libstdc++` (Termux usa
   clang + libc++), así que `JULIA_PRECOMPILE := 1` y el precompile paralelo son
   terreno todavía no medido en Android.
-- Solo **aarch64**.
+- Los paquetes y cachés publicados actualmente son **aarch64**. El gate
+  `bash scripts/check-architecture-config.sh` y el workflow
+  `preflight-termux-architectures.yml` revisan configuración y dependencias para
+  las cuatro arquitecturas de Termux; no sustituyen build ni pruebas de runtime.
 
 ## Índice del repo
 

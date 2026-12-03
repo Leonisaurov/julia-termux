@@ -67,10 +67,17 @@ runs:
         # package names.
         requested=()
         if [ -n "${RECIPE// /}" ]; then
+          # Source the recipe in its package-shell context rather than scraping
+          # only direct assignments: architecture-conditional runtime deps (such
+          # as SuiteSparse on 64-bit Termux) must be part of this exact closure.
+          recipe_deps=$(TERMUX_ARCH=aarch64 bash -c '
+            set -e
+            source "$1"
+            printf "%s\n%s\n" "${TERMUX_PKG_DEPENDS:-}" "${TERMUX_PKG_BUILD_DEPENDS:-}"
+          ' _ "$GITHUB_WORKSPACE/$RECIPE")
           while read -r name; do
-            requested+=("$name")
-          done < <(grep -h '^TERMUX_PKG_DEPENDS=\|^TERMUX_PKG_BUILD_DEPENDS=' \
-              "$GITHUB_WORKSPACE/$RECIPE" | sed 's/^[^=]*="//; s/"$//' | tr ',' '\n' |
+            [ -n "$name" ] && requested+=("$name")
+          done < <(printf '%s\n' "$recipe_deps" | tr ',' '\n' |
             sed 's/^ *//; s/ *$//; s/[<>(].*$//; s/\*.*$//' | grep -v '^$' | sort -u)
         fi
         # Deliberately unquoted: EXTRA is a space-separated list of names.
