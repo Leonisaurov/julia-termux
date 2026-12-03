@@ -21,6 +21,7 @@ export TMPDIR="$TERMUX_PREFIX/tmp"
 export PATH="$TERMUX_PREFIX/bin:$TERMUX_PREFIX/bin/applets:/system/bin:/system/xbin"
 export LD_LIBRARY_PATH="$TERMUX_PREFIX/lib:$TERMUX_PREFIX/lib/julia"
 export LD_PRELOAD="$TERMUX_PREFIX/lib/libtermux-exec.so"
+export DEBIAN_FRONTEND=noninteractive
 export TCR_NICE=19 TCR_JOBS=1 TCR_RSS_LIMIT_MB=1536 TCR_MIN_RAM_MB=512
 
 [[ -s "$ROOTFS_TAR" && -s "$JULIA_DEB" && -s "$HOST_TOOLS_TAR" ]] || {
@@ -54,7 +55,8 @@ for root in proot qemu-user-aarch64 util-linux; do
 	}
 done
 timeout --signal=TERM --kill-after=10s 600s \
-	nice -n 19 "$TERMUX_PREFIX/bin/dpkg" -i \
+	nice -n 19 "$TERMUX_PREFIX/bin/dpkg" \
+		--force-confdef --force-confold -i \
 		"$HOST_TOOLS_DIR"/debs/*.deb
 QEMU_BIN="$(command -v qemu-aarch64)"
 PROOT="$(command -v proot)"
