@@ -33,9 +33,12 @@ jobs:
             system_image: fixture
           - arch: arm
             runner: ubuntu-24.04-arm
-            system_image: arm64-v8a-28_r02.zip
-            system_image_bytes: 426760297
-            system_image_sha1: e209114dd0dfc2f4e0d328f5fd7367fec39ee1bd
+            # Google no longer ships a 32-bit ARM image at API 28. Termux's
+            # minimum Android API is 24, whose official armeabi-v7a image
+            # contains the 32-bit Bionic linker and libraries this ABI needs.
+            system_image: armeabi-v7a-24_r07.zip
+            system_image_bytes: 283677512
+            system_image_sha1: 3454546b4eed2d6c3dd06d47757d6da9f4176033
           - arch: i686
             runner: ubuntu-24.04
             system_image: x86-28_r04.zip
@@ -74,7 +77,7 @@ jobs:
           sudo tar -xzf "$RUNNER_TEMP/system-rootfs.tar.gz" -C "$RUNNER_TEMP/rootfs"
           sudo chmod -R a+rX "$RUNNER_TEMP/rootfs"
 
-      - name: Fetch the pinned Android 9 system image
+      - name: Fetch the pinned Android system image
         if: matrix.arch != 'aarch64'
         env:
           IMAGE: ${{ matrix.system_image }}
