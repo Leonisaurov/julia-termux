@@ -27,7 +27,7 @@ jobs:
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
-    if: ${{ always() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
+    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
