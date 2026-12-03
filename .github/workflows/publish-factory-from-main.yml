@@ -1,5 +1,5 @@
 name: Publish validated factory bundle from main
-run-name: Publish ${{ inputs.release_tag || 'factory workflow validation' }}
+run-name: Publish ${{ inputs.release_tag || github.event.workflow_run.display_title || 'factory workflow validation' }}
 
 on:
   pull_request:
@@ -20,12 +20,17 @@ on:
         description: Dated Bionic prerelease tag, for example julia-bionic-factory-preview-20261202-r9
         type: string
         required: true
+  workflow_run:
+    workflows: [Expand Julia factory cache]
+    types: [completed]
+    branches:
+      - codex/bionic-artifacts-20261130
 
 permissions:
   contents: read
 
 concurrency:
-  group: factory-release-${{ inputs.release_tag || github.event.pull_request.number }}
+  group: factory-release-${{ inputs.release_tag || github.event.workflow_run.id || github.event.pull_request.number }}
   cancel-in-progress: false
 
 jobs:
@@ -50,7 +55,11 @@ jobs:
           git diff --check "$BASE_SHA...$HEAD_SHA"
 
   publish:
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.display_title, 'Publish factory candidate '))
     name: Upload and verify the validated release
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -64,13 +73,32 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          TRIGGER_EVENT: ${{ github.event_name }}
           GH_REF: ${{ github.ref }}
-          RUN_ID: ${{ inputs.source_run_id }}
-          ARTIFACT_NAME: ${{ inputs.artifact_name }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RUN_ID_INPUT: ${{ inputs.source_run_id }}
+          ARTIFACT_NAME_INPUT: ${{ inputs.artifact_name }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+          EVENT_RUN_ID: ${{ github.event.workflow_run.id }}
+          EVENT_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          EVENT_DISPLAY_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           set -euo pipefail
-          [[ "$GH_REF" == refs/heads/main ]] || { echo "dispatch this workflow from main" >&2; exit 2; }
+          if [[ "$TRIGGER_EVENT" == workflow_dispatch ]]; then
+            [[ "$GH_REF" == refs/heads/main ]] || { echo "dispatch this workflow from main" >&2; exit 2; }
+            RUN_ID="$RUN_ID_INPUT"
+            ARTIFACT_NAME="$ARTIFACT_NAME_INPUT"
+            RELEASE_TAG="$RELEASE_TAG_INPUT"
+          else
+            [[ "$EVENT_RUN_CONCLUSION" == success ]] || { echo "source run did not succeed" >&2; exit 3; }
+            [[ "$EVENT_DISPLAY_TITLE" =~ ^Publish\ factory\ candidate\ (julia-bionic-factory-preview-[0-9]{8}-(r[0-9]+))$ ]] || {
+              echo "source run did not request a dated factory prerelease" >&2
+              exit 3
+            }
+            RELEASE_TAG="${BASH_REMATCH[1]}"
+            artifact_revision="${BASH_REMATCH[2]}"
+            ARTIFACT_NAME="julia-termux-factory-$artifact_revision"
+            RUN_ID="$EVENT_RUN_ID"
+          fi
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "invalid source_run_id" >&2; exit 2; }
           [[ "$ARTIFACT_NAME" =~ ^julia-termux-factory-(r[0-9]+)$ ]] || {
             echo "invalid factory artifact name" >&2
@@ -114,13 +142,16 @@ jobs:
             exit 3
           }
           echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "source_run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "release_tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           echo "Validated run $RUN_ID, artifact $ARTIFACT_NAME, commit $source_sha"
 
       - name: Download validated artifact
         uses: actions/download-artifact@v4
         with:
-          name: ${{ inputs.artifact_name }}
-          run-id: ${{ inputs.source_run_id }}
+          name: ${{ steps.source.outputs.artifact_name }}
+          run-id: ${{ steps.source.outputs.source_run_id }}
           repository: ${{ github.repository }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: bundle
@@ -129,8 +160,8 @@ jobs:
         shell: bash
         env:
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
-          RUN_ID: ${{ inputs.source_run_id }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RUN_ID: ${{ steps.source.outputs.source_run_id }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
         run: |
           set -euo pipefail
           cd bundle
@@ -168,7 +199,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
         run: |
           set -euo pipefail
           cd bundle
@@ -212,7 +243,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_TAG: ${{ steps.source.outputs.release_tag }}
         run: |
           set -euo pipefail
           release_json="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG")"
