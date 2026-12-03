@@ -15,6 +15,11 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
 
 ## Qué es y qué no es
 
+- **Única arquitectura de paquete: aarch64 (ARM64).** El workflow fija
+  `ARCH=aarch64` y solo publica `.deb`, pacman y bundle con ese triplet. No hay
+  builds de ARMv7/32-bit (`arm`), x86_64 ni x86 de 32 bits (`i686`). El AVD
+  x86_64 de CI prueba el artefacto ARM64 dentro de un guest Bionic mediante
+  PRoot/QEMU; no es una build x86_64 de Julia.
 - Receta declarativa de termux-packages en `packages/julia/build.sh`
   (`TERMUX_PKG_VERSION=1.12.6`, `packages/julia/build.sh:6`), con 28 parches
   `*.patch` junto a la receta y 2 en `packages/julia/patches/deps/`.
@@ -33,11 +38,11 @@ Remoto: `https://github.com/Leonisaurov/julia-termux` (rama `main`).
   vuelve a escribirlos, esos nombres siguen siendo la ruta muerta. Tampoco existe
   `packages/llvm-julia`: hoy LLVM se compila desde `deps/llvm.mk`.
 
-## Estado actual (2026-12-02)
+## Estado actual (2026-12-03)
 
 La release estable `julia-latest` sigue intacta. La candidata Bionic más reciente
 es la pre-release
-[`julia-bionic-factory-preview-20261202-r8`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8).
+[`julia-bionic-factory-preview-20261202-r9`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9).
 Incluye el runtime Termux, los artefactos nativos FFTW y oneTBB para Bionic y un
 sidecar de imágenes Julia `.ji`/`.so` para FFTW, oneTBB, JSON, StaticArrays,
 StatsBase, Unitful, DataFrames y Roots, con sus dependencias. En CI, un depot
@@ -66,26 +71,26 @@ los cachés en un runner ARM64 y verifica el primer `Pkg.add` en un depot limpio
 No recompila Julia ni LLVM. Un publicador ligero recupera el artefacto validado,
 comprueba sus sumas y crea la pre-release.
 
-No pude ejecutar un emulador Android aquí: el host cloud es `x86_64`, sin
-`/dev/kvm`, `emulator` ni `adb`. Un AVD x86 no ejecuta el Julia ARM64 de Termux;
-un AVD ARM64 por software sería lento y no reproduciría bien la instalación del
-teléfono. CI corre los ejecutables Bionic sobre CPU ARM64 nativa, pero su kernel
-es Linux y no Android. Referencias:
-[aceleración del emulador Android](https://developer.android.com/studio/run/emulator-acceleration)
-y [notas del emulador](https://developer.android.com/studio/releases/emulator).
+El run [47108083434](https://github.com/Leonisaurov/julia-termux/actions/runs/47108083434)
+pasó la batería ARM64/Bionic y, como última etapa, un AVD Android API 35 x86_64
+con KVM. Termux x86_64 corrió nativamente en el AVD y PRoot/QEMU ejecutó el
+Julia ARM64 publicado dentro del guest Bionic. La aceptación pasó con cachés
+estrictas y depot vacío sin generar imágenes de paquetes. Esto prueba la ruta
+en un emulador Android; la batería completa r9 aún no se ha ejecutado en un
+teléfono físico.
 
 | Pieza | Estado |
 |---|---|
 | Release estable `julia-latest` | Conservada sin cambios; smoke histórico 21/21 |
-| Candidata bionic publicada | `julia-bionic-factory-preview-20261202-r8`; `.deb`, pacman, bundle, sidecar y checksums |
+| Candidata bionic publicada | `julia-bionic-factory-preview-20261202-r9`; `.deb`, pacman, bundle, sidecar y checksums |
 | Bibliotecas nativas | Artefactos FFTW y oneTBB Bionic descargados por Pkg con SHA256 fijado |
 | Cachés precompiladas | Sidecar Julia 1.12.6/aarch64/generic; carga estricta desde depot limpio |
 | Publicación r6 | Run `46598560261`, con cache hit y sin recompilar el runtime |
 | Publicación r7 | Run `46739469834`: hit de caché, smoke y bundle pasaron |
 | Smoke completo sobre assets r7 | Run `46755101689`: 27 pass / 0 fail en rootfs Bionic ARM64; se omite `threads` por RSS |
 | Proyecto de aceptación FFTW/oneTBB/BLAS | Run `46758088722`: modo offline, cachés estrictas y depot limpio; pasó |
-| Smoke de bibliotecas de fábrica | r8 run `46785536446`: 70 dependencias cacheadas y carga estricta desde depot limpio |
-| Termux físico | r7 first-run cache-only pasó; falta probar la batería r8 en Android y 37 overrides |
+| Smoke de bibliotecas de fábrica | Run `47108083434`: 22 raíces, carga estricta en guest ARM64 Android y depot vacío |
+| Termux físico | El usuario confirmó FFTW/oneTBB en pruebas previas; falta probar la batería completa r9 y otros 37 overrides |
 | Otros overrides | 37 consumidores pendientes de validación |
 
 El registro fechado, los run IDs y los límites de lo demostrado están en
