@@ -1593,3 +1593,12 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   `macos-15` (M1 ARM64), comprobé explícitamente `uname -m`, quité la opción
   exclusiva de aceleración Linux y reduje la RAM asignada al AVD de 4 a 3 GiB.
   El emulador real aún debe pasar en una nueva ejecución.
+- En el quinto dispatch (`47065329557`), todos los gates previos volvieron a
+  pasar, incluido el smoke completo de Julia en 10m12s. `macos-15` confirmó
+  `arm64` y descargó los dos artefactos, pero el AVD reportó `HVF error:
+  HV_UNSUPPORTED`: las VMs macOS de GitHub no exponen Hypervisor.Framework al
+  Android guest. El proceso terminó y `adb` esperó hasta el timeout de 15 min.
+  La API oficial de Android ofrece TCG (`-accel off`) para este caso, aunque es
+  software lento y requiere `ANDROID_I_WANT_MY_TCG=yes`. La siguiente prueba
+  usará ese modo con dos núcleos, 3 GiB y el mismo timeout máximo; si no inicia
+  dentro del límite, se detendrá sin ampliar el gasto de CPU.

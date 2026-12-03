@@ -428,6 +428,10 @@ jobs:
 
       - name: Run the final Android emulator smoke
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          # GitHub-hosted macOS VMs do not expose Hypervisor.Framework to the
+          # nested Android VM. Android requires this opt-in for QEMU TCG.
+          ANDROID_I_WANT_MY_TCG: yes
         with:
           api-level: "30"
           target: default
@@ -439,7 +443,7 @@ jobs:
           disk-size: 8G
           emulator-boot-timeout: 900
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -accel off -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-arm64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb"
 
       - name: Upload emulator logcat
