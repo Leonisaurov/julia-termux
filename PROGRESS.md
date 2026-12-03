@@ -1567,10 +1567,10 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   reserva de 512 MiB dentro de un guest de 4 GiB).
   No recompila Julia ni LLVM desde fuentes; instala el `clang` binario de Termux
   para la prueba pequeña de `juliac`.
-- Esta etapa todavía **no se ha ejecutado**. La verificación local de YAML y
-  shell pasa; el gate local de receta no pudo correr en este Cloud porque no
-  existe el prefijo Termux bajo `/data/data/com.termux/files/usr`. El mismo gate
-  correrá dentro del job rootfs antes de que el emulador pueda arrancar.
+- El AVD todavía **no se ha iniciado**. La verificación local de YAML y shell
+  pasa; el gate local de receta no pudo correr en este Cloud porque no existe
+  el prefijo Termux bajo `/data/data/com.termux/files/usr`. El mismo gate corre
+  dentro del job rootfs antes de que el emulador pueda arrancar.
 - El primer dispatch llegó al gate QEMU y falló antes de ejecutar el binario:
   Ubuntu 24.04 no instaló `qemu-aarch64` con `qemu-user-static`. Cambié la
   dependencia a `qemu-user`, que expone el ejecutable invocado, y volví a
@@ -1579,3 +1579,7 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   checks y falló una aserción del propio script: `big("...")` no acepta texto
   en Julia 1.12. La cambié por `parse(BigInt, "...")`; la etapa Android se
   mantuvo omitida por la dependencia al smoke.
+- En el tercer dispatch QEMU, rootfs, smoke y aceptación estricta pasaron. El
+  preflight Android recibió HTTP 403 al consultar la API pública de releases,
+  antes de arrancar el AVD. Añadí `GITHUB_TOKEN` de solo lectura a esa consulta
+  para evitar el límite anónimo del runner; queda repetir y terminar la prueba.
