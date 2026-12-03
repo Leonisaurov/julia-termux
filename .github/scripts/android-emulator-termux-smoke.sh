@@ -5,6 +5,7 @@ TERMUX_PREFIX=/data/data/com.termux/files/usr
 REMOTE_DIR=/data/local/tmp/julia-termux-ci
 ROOTFS_TAR="${1:?usage: android-emulator-termux-smoke.sh ARM64_ROOTFS_TAR FACTORY_WORKDIR}"
 FACTORY_WORKDIR="${2:?usage: android-emulator-termux-smoke.sh ARM64_ROOTFS_TAR FACTORY_WORKDIR}"
+HOST_TOOLS_TAR="${3:?usage: android-emulator-termux-smoke.sh ARM64_ROOTFS_TAR FACTORY_WORKDIR HOST_TOOLS_TAR}"
 JULIA_DEB="$REMOTE_DIR/julia_1.12.6_aarch64.deb"
 ARM_ROOT="$HOME/julia-termux-arm64-root"
 ARM_PREFIX="$ARM_ROOT/data/data/com.termux/files/usr"
@@ -21,8 +22,8 @@ export LD_LIBRARY_PATH="$TERMUX_PREFIX/lib:$TERMUX_PREFIX/lib/julia"
 export LD_PRELOAD="$TERMUX_PREFIX/lib/libtermux-exec.so"
 export TCR_NICE=19 TCR_JOBS=1 TCR_RSS_LIMIT_MB=1536 TCR_MIN_RAM_MB=512
 
-[[ -s "$ROOTFS_TAR" && -s "$JULIA_DEB" ]] || {
-	echo "ARM64 rootfs or Julia package is missing" >&2
+[[ -s "$ROOTFS_TAR" && -s "$JULIA_DEB" && -s "$HOST_TOOLS_TAR" ]] || {
+	echo "ARM64 rootfs, Julia package, or offline Termux host package bundle is missing" >&2
 	exit 2
 }
 [[ "$FACTORY_WORKDIR" =~ ^julia-smoke\.[A-Za-z0-9]+$ ]] || {
@@ -33,9 +34,27 @@ echo "== Android x86_64 Termux host; ARM64 guest via PRoot + QEMU user mode"
 echo "limits: jobs=$TCR_JOBS rss=${TCR_RSS_LIMIT_MB}MB reserve=${TCR_MIN_RAM_MB}MB"
 df -h "$HOME"
 
-echo "== Install prebuilt QEMU user-mode, PRoot, and tcr's util-linux tools"
-timeout --signal=TERM --kill-after=10s 300s \
-	"$TERMUX_PREFIX/bin/pkg" install -y proot qemu-user-aarch64 util-linux
+echo "== Install verified prebuilt QEMU, PRoot, and tcr tools offline"
+mkdir -p "$REMOTE_DIR/termux-x86-host-tools"
+timeout --signal=TERM --kill-after=10s 180s \
+	nice -n 19 tar -xzf "$HOST_TOOLS_TAR" -C "$REMOTE_DIR/termux-x86-host-tools"
+deb_count="$(find "$REMOTE_DIR/termux-x86-host-tools/debs" -maxdepth 1 \
+	-type f -name '*.deb' | wc -l)"
+[[ "$deb_count" -ge 3 ]] || {
+	echo "offline Termux package bundle is incomplete ($deb_count .debs)" >&2
+	exit 3
+}
+for root in proot qemu-user-aarch64 util-linux; do
+	root_deb="$(find "$REMOTE_DIR/termux-x86-host-tools/debs" -maxdepth 1 \
+		-type f -name "${root}_*.deb" -print -quit)"
+	[[ -n "$root_deb" ]] || {
+		echo "offline Termux package bundle is missing $root" >&2
+		exit 3
+	}
+done
+timeout --signal=TERM --kill-after=10s 600s \
+	nice -n 19 "$TERMUX_PREFIX/bin/dpkg" -i \
+		"$REMOTE_DIR"/termux-x86-host-tools/debs/*.deb
 QEMU_BIN="$(command -v qemu-aarch64)"
 PROOT="$(command -v proot)"
 TASKSET="$(command -v taskset)"
@@ -43,7 +62,7 @@ SETSID="$(command -v setsid)"
 
 [[ -x "$QEMU_BIN" && -x "$PROOT" && -x "$TASKSET" && -x "$SETSID" ]] || {
 	echo "Termux did not install QEMU, PRoot, or the tcr util-linux tools" >&2
-	exit 3
+	exit 4
 }
 "$QEMU_BIN" --version | sed -n '1p'
 "$PROOT" --version | sed -n '1p'
@@ -56,7 +75,7 @@ timeout --signal=TERM --kill-after=10s 300s \
 [[ -x "$ARM_PREFIX/bin/dpkg" && -x "$ARM_PREFIX/bin/julia" && \
    -s "$ARM_ROOT/system/bin/linker64" ]] || {
 	echo "ARM64 guest rootfs is incomplete" >&2
-	exit 4
+	exit 5
 }
 mkdir -p "$EMPTY_DEPOT"
 
@@ -88,7 +107,7 @@ echo "== Verify target dpkg architecture and install the exact release .deb"
 architecture="$(run_arm64 300 "$ARM_PREFIX/bin/dpkg" --print-architecture)"
 [[ "$architecture" == aarch64 ]] || {
 	echo "unexpected ARM64 rootfs dpkg architecture: $architecture" >&2
-	exit 5
+	exit 6
 }
 echo "PASS: ARM64 dpkg architecture — $architecture"
 run_arm64 600 "$ARM_PREFIX/bin/dpkg" -i "$JULIA_DEB"
@@ -115,7 +134,7 @@ compiled_images="$(find "$EMPTY_DEPOT/compiled" -type f \
 	\( -name '*.ji' -o -name '*.so' \) -print -quit 2>/dev/null || true)"
 [[ -z "$compiled_images" ]] || {
 	echo "FAIL: the Android emulator generated package images in the empty depot" >&2
-	exit 6
+	exit 7
 }
 echo "PASS: no package images were compiled in the empty depot"
 echo "ANDROID EMULATOR ARM64 FACTORY SMOKE: PASS"

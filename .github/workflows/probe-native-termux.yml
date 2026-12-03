@@ -451,6 +451,60 @@ jobs:
             exit 1
           }
 
+      - name: Prepare verified offline x86_64 Termux packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/termux-x86-host-tools"
+          mkdir -p "$work/debs"
+          index_gz="$work/Packages.gz"
+          index="$work/Packages"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-x86_64/Packages.gz \
+            -o "$index_gz"
+          gzip -dc "$index_gz" > "$index"
+          python3 .github/scripts/termux-closure-resolver.py \
+            --no-default-roots --with-sha256 "$index" \
+            proot qemu-user-aarch64 util-linux \
+            > "$work/package-lock.tsv" 2> "$work/resolver.log"
+          cat "$work/resolver.log"
+          checksums="$work/SHA256SUMS"
+          : > "$checksums"
+          while IFS=$'\t' read -r package_path expected_sha256; do
+            [[ "$package_path" == pool/* && "$expected_sha256" =~ ^[[:xdigit:]]{64}$ ]] || {
+              echo "invalid Termux package lock record" >&2
+              exit 1
+            }
+            deb="$work/debs/${package_path##*/}"
+            curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+              "https://packages.termux.dev/apt/termux-main/$package_path" -o "$deb"
+            printf '%s  %s\n' "$expected_sha256" "$deb" >> "$checksums"
+          done < "$work/package-lock.tsv"
+          sha256sum --check "$checksums"
+          count="$(find "$work/debs" -maxdepth 1 -type f -name '*.deb' | wc -l)"
+          [[ "$count" -ge 3 ]] || {
+            echo "Termux host package closure is incomplete ($count .debs)" >&2
+            exit 1
+          }
+          for root in proot qemu-user-aarch64 util-linux; do
+            root_deb="$(find "$work/debs" -maxdepth 1 -type f -name "${root}_*.deb" -print -quit)"
+            [[ -n "$root_deb" ]] || {
+              echo "offline Termux host package closure is missing $root" >&2
+              exit 1
+            }
+          done
+          bytes="$(du -sb "$work/debs" | awk '{print $1}')"
+          [[ "$bytes" -lt 134217728 ]] || {
+            echo "offline Termux package set exceeds the 128 MiB CI transfer cap" >&2
+            exit 1
+          }
+          tarball="$RUNNER_TEMP/termux-x86-host-tools.tar.gz"
+          timeout --signal=TERM --kill-after=10s 180s \
+            nice -n 19 tar --use-compress-program='gzip -1' \
+              -C "$work" -cf "$tarball" debs
+          sha256sum "$tarball" | tee "$tarball.sha256"
+          du -h "$tarball"
+
       - name: Download and verify the selected Bionic prerelease package
         shell: bash
         env:
@@ -531,7 +585,7 @@ jobs:
           emulator-boot-timeout: 600
           disable-animations: true
           emulator-options: -accel on -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-x86_64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb" "$RUNNER_TEMP/android-arm64-rootfs.tar.gz" "$RUNNER_TEMP/factory-depot/factory-emulator-workdir.txt"
+          script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-x86_64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb" "$RUNNER_TEMP/android-arm64-rootfs.tar.gz" "$RUNNER_TEMP/factory-depot/factory-emulator-workdir.txt" "$RUNNER_TEMP/termux-x86-host-tools.tar.gz"
 
       - name: Upload emulator logcat
         if: always()

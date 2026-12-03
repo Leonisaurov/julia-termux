@@ -1,7 +1,8 @@
 """Resolve the transitive .deb closure of a set of Termux aarch64 packages.
 
 Reads a Debian `Packages` index (uncompressed) from argv[1] and writes repository
-relative paths, one per line, to stdout.  Names that cannot be resolved are reported
+relative paths, one per line, to stdout. With `--with-sha256`, each output line is
+`path<TAB>sha256` for verified downloads. Names that cannot be resolved are reported
 on stderr; the script fails only when a requested root package is absent, because a
 missing leaf (a virtual package, an Pre-Depends on something Termux expresses
 differently) must not abort the whole prefix setup.
@@ -57,12 +58,14 @@ def parse(index_path):
     for block in Path(index_path).read_text(errors="replace").split("\n\n"):
         name = re.search(r"^Package: (.*)$", block, re.M)
         filename = re.search(r"^Filename: (.*)$", block, re.M)
+        sha256 = re.search(r"^SHA256: (.*)$", block, re.M)
         if not name or not filename:
             continue
         depends = " ".join(re.findall(r"^(?:Depends|Pre-Depends): (.*)$", block, re.M))
         packages[name.group(1).strip()] = (
             filename.group(1).strip(),
             depends,
+            sha256.group(1).strip() if sha256 else "",
         )
     return packages
 
@@ -78,9 +81,16 @@ def dep_names(spec):
 def main():
     args = sys.argv[1:]
     include_default_roots = True
-    if args and args[0] == "--no-default-roots":
-        include_default_roots = False
-        args = args[1:]
+    include_sha256 = False
+    while args and args[0].startswith("--"):
+        option = args.pop(0)
+        if option == "--no-default-roots":
+            include_default_roots = False
+        elif option == "--with-sha256":
+            include_sha256 = True
+        else:
+            print(f"# ERROR unknown option: {option}", file=sys.stderr)
+            return 2
 
     index = args[0] if args else "Packages"
     roots = sorted(
@@ -97,15 +107,22 @@ def main():
         if current not in packages:
             missing.add(current)
             continue
-        filename, depends = packages[current]
+        filename, depends, sha256 = packages[current]
+        if include_sha256 and not re.fullmatch(r"[0-9a-fA-F]{64}", sha256):
+            print(f"# ERROR missing SHA256 for package: {current}", file=sys.stderr)
+            return 1
         resolved[current] = filename
         frontier.extend(dep_names(depends))
 
     seen_files = set()
     for name in sorted(resolved):
-        if resolved[name] not in seen_files:
-            seen_files.add(resolved[name])
-            print(resolved[name])
+        filename, _, sha256 = packages[name]
+        if filename not in seen_files:
+            seen_files.add(filename)
+            if include_sha256:
+                print(f"{filename}\t{sha256}")
+            else:
+                print(filename)
     roots_missing = [name for name in roots if name in missing]
     print(f"# resolved={len(resolved)} unresolved={len(missing)}", file=sys.stderr)
     if missing:

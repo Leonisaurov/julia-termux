@@ -5,6 +5,7 @@ TERMUX_APK="${1:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_TAR}"
 JULIA_DEB="${2:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_TAR}"
 ARM64_ROOTFS_TAR="${3:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_TAR FACTORY_WORKDIR_FILE}"
 FACTORY_WORKDIR_FILE="${4:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_TAR FACTORY_WORKDIR_FILE}"
+HOST_TOOLS_TAR="${5:?usage: $0 TERMUX_X86_64_DEBUG_APK JULIA_DEB ARM64_ROOTFS_TAR FACTORY_WORKDIR_FILE HOST_TOOLS_TAR}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REMOTE_DIR=/data/local/tmp/julia-termux-ci
 TERMUX_PREFIX=/data/data/com.termux/files/usr
@@ -16,10 +17,12 @@ capture_logcat() {
 }
 trap capture_logcat EXIT
 
-[[ -s "$TERMUX_APK" && -s "$JULIA_DEB" && -s "$ARM64_ROOTFS_TAR" && -s "$FACTORY_WORKDIR_FILE" ]] || {
-	echo "Termux APK, Julia package, ARM64 rootfs, or workdir name is missing" >&2
+[[ -s "$TERMUX_APK" && -s "$JULIA_DEB" && -s "$ARM64_ROOTFS_TAR" && \
+	-s "$FACTORY_WORKDIR_FILE" && -s "$HOST_TOOLS_TAR" && -s "$HOST_TOOLS_TAR.sha256" ]] || {
+	echo "Termux APK, Julia package, ARM64 rootfs, workdir name, or host package bundle is missing" >&2
 	exit 2
 }
+sha256sum --check "$HOST_TOOLS_TAR.sha256"
 FACTORY_WORKDIR="$(cat "$FACTORY_WORKDIR_FILE")"
 [[ "$FACTORY_WORKDIR" =~ ^julia-smoke\.[A-Za-z0-9]+$ ]] || {
 	echo "factory depot workdir name is invalid" >&2
@@ -76,6 +79,7 @@ echo "== Push the verified ARM64 guest and cache-only acceptance files"
 adb -s "$ANDROID_SERIAL" shell mkdir -p "$REMOTE_DIR/factory-libraries"
 adb -s "$ANDROID_SERIAL" push "$ARM64_ROOTFS_TAR" "$REMOTE_DIR/arm64-rootfs.tar.gz"
 adb -s "$ANDROID_SERIAL" push "$JULIA_DEB" "$REMOTE_DIR/julia_1.12.6_aarch64.deb"
+adb -s "$ANDROID_SERIAL" push "$HOST_TOOLS_TAR" "$REMOTE_DIR/termux-x86-host-tools.tar.gz"
 adb -s "$ANDROID_SERIAL" push "$REPO_ROOT/scripts/tcr" "$REMOTE_DIR/tcr"
 adb -s "$ANDROID_SERIAL" push \
 	"$REPO_ROOT/smoke/factory-libraries/acceptance.jl" \
@@ -87,5 +91,5 @@ adb -s "$ANDROID_SERIAL" push \
 	"$REPO_ROOT/.github/scripts/android-emulator-termux-smoke.sh" \
 	"$REMOTE_DIR/android-emulator-termux-smoke.sh"
 
-remote_command="export PREFIX=$TERMUX_PREFIX TERMUX_PREFIX=$TERMUX_PREFIX HOME=/data/data/com.termux/files/home TMPDIR=$TERMUX_PREFIX/tmp PATH=$TERMUX_PREFIX/bin:$TERMUX_PREFIX/bin/applets:/system/bin:/system/xbin LD_LIBRARY_PATH=$TERMUX_PREFIX/lib:$TERMUX_PREFIX/lib/julia LD_PRELOAD=$TERMUX_PREFIX/lib/libtermux-exec.so; exec $TERMUX_PREFIX/bin/bash $REMOTE_DIR/android-emulator-termux-smoke.sh $REMOTE_DIR/arm64-rootfs.tar.gz $FACTORY_WORKDIR"
+remote_command="export PREFIX=$TERMUX_PREFIX TERMUX_PREFIX=$TERMUX_PREFIX HOME=/data/data/com.termux/files/home TMPDIR=$TERMUX_PREFIX/tmp PATH=$TERMUX_PREFIX/bin:$TERMUX_PREFIX/bin/applets:/system/bin:/system/xbin LD_LIBRARY_PATH=$TERMUX_PREFIX/lib:$TERMUX_PREFIX/lib/julia LD_PRELOAD=$TERMUX_PREFIX/lib/libtermux-exec.so; exec $TERMUX_PREFIX/bin/bash $REMOTE_DIR/android-emulator-termux-smoke.sh $REMOTE_DIR/arm64-rootfs.tar.gz $FACTORY_WORKDIR $REMOTE_DIR/termux-x86-host-tools.tar.gz"
 adb -s "$ANDROID_SERIAL" shell "run-as com.termux /system/bin/sh -c '$remote_command'"
