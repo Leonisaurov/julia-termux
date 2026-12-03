@@ -2,6 +2,7 @@
 set -euo pipefail
 
 TERMUX_PREFIX=/data/data/com.termux/files/usr
+GUEST_PREFIX=/data/data/com.termux/files/usr
 REMOTE_DIR=/data/local/tmp/julia-termux-ci
 ROOTFS_TAR="${1:?usage: android-emulator-termux-smoke.sh ARM64_ROOTFS_TAR FACTORY_WORKDIR}"
 FACTORY_WORKDIR="${2:?usage: android-emulator-termux-smoke.sh ARM64_ROOTFS_TAR FACTORY_WORKDIR}"
@@ -82,12 +83,13 @@ timeout --signal=TERM --kill-after=10s 300s \
 }
 mkdir -p "$EMPTY_DEPOT"
 
-QEMU_ENV="-L / -E HOME=/data/data/com.termux/files/home -E PREFIX=$ARM_PREFIX -E TERMUX_PREFIX=$ARM_PREFIX -E TMPDIR=$ARM_PREFIX/tmp -E PATH=$ARM_PREFIX/bin:$ARM_PREFIX/bin/applets:/system/bin:/system/xbin -E LD_LIBRARY_PATH=$ARM_PREFIX/lib:$ARM_PREFIX/lib/julia -E LD_PRELOAD=$ARM_PREFIX/lib/libtermux-exec.so"
+QEMU_ENV="-L / -E HOME=/data/data/com.termux/files/home -E PREFIX=$GUEST_PREFIX -E TERMUX_PREFIX=$GUEST_PREFIX -E TMPDIR=$GUEST_PREFIX/tmp -E PATH=$GUEST_PREFIX/bin:$GUEST_PREFIX/bin/applets:/system/bin:/system/xbin -E LD_LIBRARY_PATH=$GUEST_PREFIX/lib:$GUEST_PREFIX/lib/julia -E LD_PRELOAD=$GUEST_PREFIX/lib/libtermux-exec.so"
 PROOT_ARGS=(
 	--kill-on-exit
 	--link2symlink
 	--sysvipc
 	--change-id=0:0
+	--cwd=/
 	--rootfs="$ARM_ROOT"
 	--bind=/dev
 	--bind=/proc
@@ -107,29 +109,29 @@ run_arm64() {
 }
 
 echo "== Verify target dpkg architecture and install the exact release .deb"
-architecture="$(run_arm64 300 "$ARM_PREFIX/bin/dpkg" --print-architecture)"
+architecture="$(run_arm64 300 "$GUEST_PREFIX/bin/dpkg" --print-architecture)"
 [[ "$architecture" == aarch64 ]] || {
 	echo "unexpected ARM64 rootfs dpkg architecture: $architecture" >&2
 	exit 6
 }
 echo "PASS: ARM64 dpkg architecture — $architecture"
-run_arm64 600 "$ARM_PREFIX/bin/dpkg" -i "$JULIA_DEB"
+run_arm64 600 "$GUEST_PREFIX/bin/dpkg" -i "$JULIA_DEB"
 
 echo "== Launch Julia and run the factory libraries from existing caches only"
-run_arm64 300 "$ARM_PREFIX/bin/env" \
-	JULIA_DEPOT_PATH="$EMPTY_DEPOT:$FACTORY_DEPOT:$ARM_PREFIX/share/julia" \
+run_arm64 300 "$GUEST_PREFIX/bin/env" \
+	JULIA_DEPOT_PATH="$GUEST_PREFIX/tmp/$FACTORY_WORKDIR/empty-depot:$GUEST_PREFIX/tmp/$FACTORY_WORKDIR/factory-depot:$GUEST_PREFIX/share/julia" \
 	JULIA_PKG_OFFLINE=true JULIA_PKG_PRECOMPILE_AUTO=0 \
 	JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 \
 	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-	"$ARM_PREFIX/bin/julia" --startup-file=no --version
+	"$GUEST_PREFIX/bin/julia" --startup-file=no --version
 
-run_arm64 1800 "$ARM_PREFIX/bin/env" \
-	JULIA_DEPOT_PATH="$EMPTY_DEPOT:$FACTORY_DEPOT:$ARM_PREFIX/share/julia" \
+run_arm64 1800 "$GUEST_PREFIX/bin/env" \
+	JULIA_DEPOT_PATH="$GUEST_PREFIX/tmp/$FACTORY_WORKDIR/empty-depot:$GUEST_PREFIX/tmp/$FACTORY_WORKDIR/factory-depot:$GUEST_PREFIX/share/julia" \
 	JULIA_PKG_OFFLINE=true JULIA_PKG_PRECOMPILE_AUTO=0 \
 	JULIA_CPU_TARGET=generic JULIA_NUM_THREADS=1 JULIA_NUM_PRECOMPILE_TASKS=1 \
 	OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
-	"$ARM_PREFIX/bin/julia" --startup-file=no \
-		--project="$FACTORY_PROJECT" \
+	"$GUEST_PREFIX/bin/julia" --startup-file=no \
+		--project="$GUEST_PREFIX/tmp/$FACTORY_WORKDIR/factory-project" \
 		--compiled-modules=strict --pkgimages=existing \
 		"$REMOTE_DIR/factory-libraries/acceptance.jl"
 
