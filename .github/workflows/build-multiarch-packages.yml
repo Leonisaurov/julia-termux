@@ -1,14 +1,7 @@
 name: Build Julia Termux executable packages by ABI
 
 on:
-  workflow_dispatch:
-    inputs:
-      architecture:
-        description: Termux ABI to build (all is the full four-ABI matrix)
-        type: choice
-        options: [all, aarch64, arm, i686, x86_64]
-        default: all
-        required: true
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -26,7 +19,6 @@ jobs:
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
-    if: ${{ inputs.architecture == 'all' || inputs.architecture == matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
@@ -245,7 +237,7 @@ jobs:
   android-emulator:
     name: Final native Android x86_64 package smoke
     needs: build
-    if: ${{ (inputs.architecture == 'all' || inputs.architecture == 'x86_64') && needs.build.result == 'success' }}
+    if: ${{ needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
