@@ -37,13 +37,20 @@ description: Use when building, validating, or publishing Julia Termux factory p
 - Publica sólo el artefacto de un run exitoso y ya verificado. El nombre de tag,
   sidecar URL/SHA, catálogo Termux, workflow, release notes y docs deben
   coincidir. Mantén la candidata como pre-release y no muevas `julia-latest`.
-- Los jobs de publicación deben usar el token automático de Actions
-  (`${{ secrets.GITHUB_TOKEN }}` o `${{ github.token }}`) y declarar
-  `contents: write`; un secret opcional puede sustituirlo por un token distinto
-  y revocar la ruta automática que ya funcionó. Ante `Resource not accessible by
-  integration`, compara el token y los permisos efectivos con el último job de
-  publicación exitoso antes de cambiar settings o pedir un secret. Nunca
-  consideres publicado un upload fallido.
+- `expand-factory.yml` construye y sube artefactos; no publica releases. Tras un
+  build exitoso, ejecuta `Publish validated factory bundle from main` desde
+  `main` con el `source_run_id`, `artifact_name` (`julia-termux-factory-rN`) y
+  `release_tag` (`julia-bionic-factory-preview-YYYYMMDD-rN`). El publisher
+  valida el run, rama, workflow, artefacto, revisión y checksums; publica como
+  prerelease con el `GITHUB_TOKEN` nativo de `main`, fijado al SHA de origen, y
+  descarga todos los assets para volver a verificar sus hashes. No toca
+  `julia-latest`.
+- Las credenciales de la integración pueden crear un borrador de release, pero
+  su subida de assets a `uploads.github.com` devuelve 401. El publisher desde
+  `main` ya pasó la subida con `GITHUB_TOKEN`; no publiques assets desde el
+  token local de integración. Si vuelve `Resource not accessible by
+  integration`, conserva el artefacto y verifica permisos efectivos/logs antes
+  de editar la publicación. Nunca consideres publicado un upload fallido.
 
 ## Cuidados de CI
 

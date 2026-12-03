@@ -1,6 +1,6 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-12-02 UTC
+> Última actualización: 2026-12-03 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
 > qué y qué gate local cerró ese fallo. Las decisiones de build están en
@@ -13,28 +13,26 @@
 
 Port de **Julia v1.12.6** a Termux/Android aarch64. El paquete estable
 `julia-latest` produce `.deb`, `.pkg.tar.xz` y bundle; su smoke histórico pasó
-**21/21 comprobaciones** y sigue intacto. La última candidata Bionic publicada es la
-pre-release [r8](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r8),
-publicada desde un artefacto ya validado. Incluye un sidecar de imágenes Julia
-precompiladas para FFTW, oneTBB, JSON, StaticArrays, StatsBase, Unitful,
-DataFrames y Roots, además de artefactos nativos Bionic para FFTW y oneTBB.
+**21/21 comprobaciones** y sigue intacto. La última candidata Bionic publicada es
+la prerelease [r9](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9),
+publicada desde el artefacto validado del run `46811238184` y fijada al commit
+original `42b80ebec1a86f15bf553dde1fafe90405f250c4`. Incluye los siete assets;
+el run de publicación `47047290180` descargó todos de vuelta y confirmó sus
+checksums. `julia-latest` no cambió.
 
 La expansión r9 de 22 raíces pasó la aceptación funcional y cache-only en el
 run `46811238184`: BLAS, FFTW, oneTBB, JSON, tablas/CSV, estadísticas, unidades,
 grafos, interpolación y utilidades numéricas. El depot vacío reutilizó el
 sidecar con `--compiled-modules=strict --pkgimages=existing`. El bundle y sus
-checksums están en el artefacto de Actions. Aún no hay release r9. El intento
-`47042647114` reutilizó ese bundle, verificó sus checksums y recibió 403 al crear
-la release incluso usando explícitamente `${{ github.token }}`; el runner informó
-`Contents: write`. El job r7 exitoso `46739469834` usó `secrets.GITHUB_TOKEN` y
-también informó `Contents: write`. La integración conectada no puede leer ni
-cambiar el endpoint de permisos de Actions (403 `Resource not accessible by
-integration`), así que queda pendiente revisar esa política desde una sesión con
-acceso administrativo a Actions. La comparación exacta del token de r7 en el
-intento `47043390338` también verificó checksums y falló con el mismo 403 al
-crear la release. El reintento `47044064026` volvió a verificar el bundle y
-falló igual; el runner todavía reportó `Actions: read`, `Contents: write`. No se
-creó el tag r9; r8 sigue siendo la última descarga publicada.
+checksums están en el artefacto de Actions. La integración GitHub local pudo
+crear un borrador r9 apuntado al SHA correcto, pero `uploads.github.com` devolvió
+401 al subir assets; los publishers de la rama también devolvieron 403. Se
+integró una única workflow de publicación en `main` por el PR #1 (`abbec261`).
+El publisher validó origen y checksums, subió el bundle con el `GITHUB_TOKEN`
+nativo de `main`, publicó r9 como prerelease y descargó los siete assets para
+comprobarlos (`47047290180`). Para próximas expansiones, `expand-factory.yml`
+solo genera artefactos; se despacha el publisher de `main` con el run ID,
+artifact name versionado y tag prerelease correspondiente.
 
 La expansión pasó gate ARM64/Bionic, precompiló 70 dependencias en serie por
 debajo del límite de 2.5 GiB y cargó el conjunto desde un depot limpio con
