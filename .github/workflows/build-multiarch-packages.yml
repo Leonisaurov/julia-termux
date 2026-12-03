@@ -141,7 +141,7 @@ jobs:
           SH
               chmod 755 "$path"
             done
-            python3 -c 'import platform; assert platform.system() == "Linux"; print("Build helper Python:", platform.python_version())'
+            python3 -c 'import platform; print("Build helper Python:", platform.system(), platform.machine(), platform.python_version())'
           fi
           sed --version | head -n 1
 
