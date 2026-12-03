@@ -13,6 +13,11 @@ on:
         type: boolean
         required: false
         default: false
+      reuse_aarch64_run_id:
+        description: Reuse the validated aarch64 Julia package artifact from this successful factory run
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -55,6 +60,7 @@ jobs:
       ARCH: ${{ matrix.arch }}
       RECIPE: packages/julia/build.sh
       PKG: julia
+      REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -177,8 +183,95 @@ jobs:
           esac
           "$TERMUX_BUILDER_HOSTBIN/bash" scripts/rehearse-recipe.sh "$PKG"
 
+      - name: Verify the validated AArch64 package source
+        id: reuse
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id }}
+        run: |
+          set -euo pipefail
+          # This is the validated factory bundle whose Julia runtime and native
+          # artifacts were exercised in the strict cache-only acceptance run.
+          [[ "$SOURCE_RUN_ID" == 46811238184 ]] || {
+            echo "only the explicitly validated aarch64 source run may be reused" >&2
+            exit 2
+          }
+          run_json=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID")
+          [[ "$(jq -r '.conclusion' <<<"$run_json")" == success ]] || {
+            echo "the reusable aarch64 source run did not succeed" >&2; exit 3;
+          }
+          [[ "$(jq -r '.head_branch' <<<"$run_json")" == codex/bionic-artifacts-20261130 ]] || {
+            echo "the reusable aarch64 source run is from an unexpected branch" >&2; exit 3;
+          }
+          [[ "$(jq -r '.path' <<<"$run_json")" == .github/workflows/expand-factory.yml ]] || {
+            echo "the reusable artifact did not come from expand-factory.yml" >&2; exit 3;
+          }
+          source_sha=$(jq -r '.head_sha' <<<"$run_json")
+          [[ "$source_sha" == 42b80ebec1a86f15bf553dde1fafe90405f250c4 ]] || {
+            echo "the reusable aarch64 artifact has an unexpected source commit" >&2; exit 3;
+          }
+          artifacts=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID/artifacts")
+          artifact=$(jq -ce '.artifacts[] | select(.name == "julia-termux-factory-r9" and .expired == false)' \
+            <<<"$artifacts") || {
+              echo "the validated aarch64 bundle is missing or expired" >&2; exit 3;
+            }
+          artifact_digest=$(jq -r '.digest' <<<"$artifact")
+          [[ "$artifact_digest" == sha256:12be64c5df897a9d94aaa91136a60ca51748c136ebd9618d13150b7af428c8ab ]] || {
+            echo "the validated aarch64 bundle digest changed" >&2; exit 3;
+          }
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "artifact_digest=$artifact_digest" >> "$GITHUB_OUTPUT"
+
+      - name: Download the validated AArch64 executable and factory cache
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 == 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: julia-termux-factory-r9
+          path: ${{ runner.temp }}/aarch64-reuse
+          run-id: ${{ inputs.reuse_aarch64_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify and stage the reused AArch64 package
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 == 'true' }}
+        shell: bash
+        env:
+          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id }}
+          SOURCE_COMMIT: ${{ steps.reuse.outputs.source_sha }}
+          SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          source_dir="$RUNNER_TEMP/aarch64-reuse"
+          (cd "$source_dir" && sha256sum -c SHA256SUMS.txt)
+          deb="$source_dir/julia_1.12.6_aarch64.deb"
+          [[ -s "$deb" ]] || { echo "validated aarch64 .deb is missing" >&2; exit 2; }
+          [[ "$(dpkg-deb -f "$deb" Architecture)" == aarch64 ]] || {
+            echo "reused package is not aarch64" >&2; exit 3;
+          }
+          mkdir -p "$GITHUB_WORKSPACE/output" "$GITHUB_WORKSPACE/bundle"
+          cp -a "$source_dir/." "$GITHUB_WORKSPACE/bundle/"
+          cp "$deb" "$GITHUB_WORKSPACE/output/"
+          work=$(mktemp -d "$RUNNER_TEMP/reused-aarch64.XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          dpkg-deb -x "$deb" "$work"
+          payload="$work/data/data/com.termux/files/usr"
+          [[ -x "$payload/bin/julia" && -s "$payload/lib/julia/sys.so" ]] || {
+            echo "reused package is missing Julia executables" >&2; exit 4;
+          }
+          cp -a "$payload/." "$PREFIX/"
+          {
+            echo "Reused verified aarch64 package from workflow run $SOURCE_RUN_ID."
+            echo "Package source commit: $SOURCE_COMMIT"
+            echo "Source artifact digest: $SOURCE_ARTIFACT_DIGEST"
+            echo "Factory cache and checksums were retained from the verified source bundle."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Clone termux-packages and stage the Julia recipe
-        if: ${{ !inputs.gate_only }}
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
         id: tp
         shell: bash
         run: |
@@ -192,7 +285,7 @@ jobs:
           echo "repo_stamp=$(sha256sum "$RUNNER_TEMP/Packages" | cut -c 1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore this ABI's verified Julia package cache
-        if: ${{ !inputs.gate_only }}
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
         id: cache
         uses: actions/cache/restore@v4
         with:
@@ -203,7 +296,7 @@ jobs:
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
 
       - name: Repackage the cache hit with the current juliac launcher
-        if: ${{ !inputs.gate_only && steps.cache.outputs.cache-matched-key != '' }}
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -221,7 +314,7 @@ jobs:
           cp -a "$payload/." "$PREFIX/"
 
       - name: Build the Julia package with one compile job
-        if: ${{ !inputs.gate_only && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         shell: bash
         run: |
           set -uo pipefail
@@ -321,7 +414,7 @@ jobs:
           echo "PASS  $ARCH executable .deb; ELF machine: $machine"
 
       - name: Package .deb, pacman archive, bundle and checksums
-        if: ${{ !inputs.gate_only }}
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -338,8 +431,46 @@ jobs:
             "$(basename "$pacman_pkg")" "julia-termux-${ARCH}.tar.gz" > SHA256SUMS.txt)
           cat bundle/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Record and verify executable package provenance
+        if: ${{ !inputs.gate_only }}
+        shell: bash
+        env:
+          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id }}
+          SOURCE_COMMIT: ${{ steps.reuse.outputs.source_sha }}
+          SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse.outputs.artifact_digest }}
+          TERMUX_PACKAGES_COMMIT: ${{ steps.tp.outputs.sha }}
+        run: |
+          set -euo pipefail
+          deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
+          [[ -n "$deb" && -f bundle/SHA256SUMS.txt ]] || {
+            echo "package or checksum manifest missing before provenance recording" >&2; exit 2;
+          }
+          {
+            printf 'architecture=%s\n' "$ARCH"
+            printf 'workflow_commit=%s\n' "$GITHUB_SHA"
+            printf 'package_sha256=%s\n' "$(sha256sum "$deb" | awk '{print $1}')"
+            if [[ "$REUSE_AARCH64" == true ]]; then
+              printf 'package_source=validated_artifact_reuse\n'
+              printf 'package_source_run_id=%s\n' "$SOURCE_RUN_ID"
+              printf 'package_source_commit=%s\n' "$SOURCE_COMMIT"
+              printf 'package_source_artifact_digest=%s\n' "$SOURCE_ARTIFACT_DIGEST"
+              printf 'package_source_release=julia-bionic-factory-preview-20261202-r9\n'
+              printf 'factory_cache_sidecar=included\n'
+            else
+              printf 'package_source=Termux build-package.sh -j 1\n'
+              printf 'package_source_commit=%s\n' "$GITHUB_SHA"
+              printf 'termux_packages_commit=%s\n' "$TERMUX_PACKAGES_COMMIT"
+            fi
+          } > bundle/BUILD-PROVENANCE.txt
+          (
+            cd bundle
+            sha256sum BUILD-PROVENANCE.txt >> SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+          cat bundle/BUILD-PROVENANCE.txt >> "$GITHUB_STEP_SUMMARY"
+
       - name: Save a successful architecture-specific package cache
-        if: ${{ success() && !inputs.gate_only && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ success() && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         uses: actions/cache/save@v4
         with:
           path: output
