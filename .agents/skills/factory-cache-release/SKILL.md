@@ -37,10 +37,12 @@ description: Use when building, validating, or publishing Julia Termux factory p
 - Publica sólo el artefacto de un run exitoso y ya verificado. El nombre de tag,
   sidecar URL/SHA, catálogo Termux, workflow, release notes y docs deben
   coincidir. Mantén la candidata como pre-release y no muevas `julia-latest`.
-- Si Actions devuelve `Resource not accessible by integration` al crear la
-  release, el repositorio necesita el secret `GH_RELEASE_TOKEN` con permiso
-  Contents: write. El workflow usa `GITHUB_TOKEN` como fallback si falta, pero
-  nunca considera publicado un upload fallido.
+- Los jobs de publicación deben usar `${{ github.token }}` y declarar
+  `contents: write`; un secret opcional puede sustituirlo por un token distinto
+  y revocar la ruta automática que ya funcionó. Ante `Resource not accessible by
+  integration`, compara el token y los permisos efectivos con el último job de
+  publicación exitoso antes de cambiar settings o pedir un secret. Nunca
+  consideres publicado un upload fallido.
 
 ## Cuidados de CI
 
