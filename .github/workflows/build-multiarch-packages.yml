@@ -69,7 +69,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -qq -y qemu-user-static binfmt-support
+          sudo apt-get install -qq -y qemu-user-static qemu-user-binfmt binfmt-support
+          sudo update-binfmts --enable qemu-arm
+          sudo update-binfmts --enable qemu-i386
+          sudo update-binfmts --display qemu-arm | grep -F 'status = enabled'
+          sudo update-binfmts --display qemu-i386 | grep -F 'status = enabled'
           qemu-arm-static --version | head -1
           qemu-i386-static --version | head -1
 

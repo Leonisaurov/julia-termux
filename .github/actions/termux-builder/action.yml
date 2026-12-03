@@ -174,6 +174,8 @@ runs:
 
     - name: Configure apt in the materialised prefix
       shell: bash
+      env:
+        ARCH: ${{ inputs.architecture }}
       run: |
         set -uo pipefail
         ROOT=/data/data/com.termux/files/usr
@@ -189,7 +191,6 @@ runs:
         fi
         chmod +x "$ROOT/bin/termux-setup-package-manager"
         host_path=$PATH
-        export LD_PRELOAD="$ROOT/lib/libtermux-exec.so" PATH="$ROOT/bin:$PATH" TMPDIR="$ROOT/tmp"
         # No `apt update` here and none below: bionic's resolver returns "No address
         # associated with hostname" for every name on these runners (run 37782123436
         # printed it for packages.termux.dev, while the host's curl resolves the same
@@ -200,12 +201,24 @@ runs:
         # The exact call termux_step_start_build.sh:125 makes for every bionic
         # on-device build, unconditionally.  If it is not satisfiable from the seeded
         # database, the build dies before configuring anything, so prove it here.
-        apt install -y termux-elf-cleaner > "$RUNNER_TEMP/apt-elfcleaner.log" 2>&1 || rc=$?
-        # The current process is host Bash. Restore its tools before inspecting the
-        # target apt log: libtermux-exec rewrites /usr/bin paths to the Termux prefix,
-        # where grep/tail are target-architecture binaries and cannot run on the host.
-        unset LD_PRELOAD
-        PATH=$host_path
+        target_qemu=
+        case "$ARCH" in
+          arm) target_qemu=$(command -v qemu-arm-static || true) ;;
+          i686) target_qemu=$(command -v qemu-i386-static || true) ;;
+        esac
+        if [ -n "$target_qemu" ]; then
+          "$target_qemu" -L / \
+            -E "LD_PRELOAD=$ROOT/lib/libtermux-exec.so" \
+            -E "PATH=$ROOT/bin:$host_path" -E "TMPDIR=$ROOT/tmp" \
+            "$ROOT/bin/bash" "$ROOT/bin/apt" install -y termux-elf-cleaner \
+            > "$RUNNER_TEMP/apt-elfcleaner.log" 2>&1 || rc=$?
+        else
+          env LD_PRELOAD="$ROOT/lib/libtermux-exec.so" \
+            PATH="$ROOT/bin:$host_path" TMPDIR="$ROOT/tmp" \
+            "$ROOT/bin/bash" "$ROOT/bin/apt" install -y termux-elf-cleaner \
+            > "$RUNNER_TEMP/apt-elfcleaner.log" 2>&1 || rc=$?
+        fi
+        # Keep host tools isolated from the Bionic environment when printing logs.
         echo "apt install termux-elf-cleaner rc=$rc"
         grep -vE 'linkerconfig|ld.config.txt' "$RUNNER_TEMP/apt-elfcleaner.log" | tail -6
         [ "$rc" -eq 0 ] || exit 1
@@ -217,17 +230,34 @@ runs:
 
     - name: Check that the closure really covers the recipe
       shell: bash
+      env:
+        ARCH: ${{ inputs.architecture }}
       run: |
         set -uo pipefail
         ROOT=/data/data/com.termux/files/usr
-        export LD_PRELOAD="$ROOT/lib/libtermux-exec.so" PATH="$ROOT/bin:$PATH" TMPDIR="$ROOT/tmp"
+        host_path=$PATH
+        target_qemu=
+        case "${ARCH:-aarch64}" in
+          arm) target_qemu=$(command -v qemu-arm-static || true) ;;
+          i686) target_qemu=$(command -v qemu-i386-static || true) ;;
+        esac
+        run_termux() {
+          if [ -n "$target_qemu" ]; then
+            "$target_qemu" -L / \
+              -E "LD_PRELOAD=$ROOT/lib/libtermux-exec.so" \
+              -E "PATH=$ROOT/bin:$host_path" -E "TMPDIR=$ROOT/tmp" "$@"
+          else
+            env LD_PRELOAD="$ROOT/lib/libtermux-exec.so" \
+              PATH="$ROOT/bin:$host_path" TMPDIR="$ROOT/tmp" "$@"
+          fi
+        }
         fail=0
         # dpkg reads the status we seeded, so this is the same view apt and
         # build-package.sh will have: a root reported installed must be installed.
         while read -r pkg; do
           [ -n "$pkg" ] || continue
-          if dpkg -s "$pkg" > /dev/null 2>&1; then
-          version=$(dpkg-query -W -f='${Version}' "$pkg" 2>/dev/null || true)
+          if run_termux "$ROOT/bin/dpkg" -s "$pkg" > /dev/null 2>&1; then
+          version=$(run_termux "$ROOT/bin/dpkg-query" -W -f='${Version}' "$pkg" 2>/dev/null || true)
           printf 'OK    %s %s\n' "$pkg" "$version"
           else
             printf 'FAIL  %s is not installed in the prefix\n' "$pkg"
