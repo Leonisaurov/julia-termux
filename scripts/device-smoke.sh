@@ -206,7 +206,7 @@ end
 check gmp_mpfr_arithmetic '
 using Test
 @test big(12345678901234567890) * big(98765432109876543210) ==
-    big("1219326311370217952237463801111263526900")
+    parse(BigInt, "1219326311370217952237463801111263526900")
 setprecision(256) do
     x = BigFloat("2")
     @test isapprox(sqrt(x)^2, x; rtol=big"1e-70")

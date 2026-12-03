@@ -1575,3 +1575,7 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   Ubuntu 24.04 no instaló `qemu-aarch64` con `qemu-user-static`. Cambié la
   dependencia a `qemu-user`, que expone el ejecutable invocado, y volví a
   despachar la cadena para validar antes de Android.
+- En el segundo dispatch QEMU y rootfs pasaron. El smoke de Julia completó 31
+  checks y falló una aserción del propio script: `big("...")` no acepta texto
+  en Julia 1.12. La cambié por `parse(BigInt, "...")`; la etapa Android se
+  mantuvo omitida por la dependencia al smoke.
