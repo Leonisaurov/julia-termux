@@ -85,8 +85,11 @@ cat > "$WORK/probe.c" <<'EOF'
 #include <stdlib.h>
 #include <unistd.h>
 
-static const char **names;
-static size_t n_names;
+struct probe_names {
+	const char **items;
+	size_t length;
+	size_t capacity;
+};
 
 static int is_android_linker(const char *path)
 {
@@ -100,12 +103,22 @@ static int is_android_linker(const char *path)
 	return base[6] == '6' && base[7] == '4' && base[8] == '\0';
 }
 
+static int count_images(struct dl_phdr_info *info, size_t size, void *data)
+{
+	(void)info;
+	(void)size;
+	size_t *count = data;
+	(*count)++;
+	return 0;
+}
+
 static int collect(struct dl_phdr_info *info, size_t size, void *data)
 {
-	(void)size; (void)data;
-	names = realloc(names, (n_names + 1) * sizeof(*names));
-	names[n_names++] = info->dlpi_name;
-	return 0;
+	(void)size;
+	struct probe_names *names = data;
+	if (names->length >= names->capacity) return 1;
+	names->items[names->length++] = info->dlpi_name;
+	return names->length == names->capacity;
 }
 
 int main(int argc, char **argv)
@@ -118,18 +131,25 @@ int main(int argc, char **argv)
 	printf("LOAD %s %s\n", argv[1], h ? "ok" : dlerror());
 	fflush(stdout);
 	if (!h) return 1;
-	dl_iterate_phdr(collect, NULL);
+	size_t n_names = 0;
+	dl_iterate_phdr(count_images, &n_names);
+	const char **items = calloc(n_names, sizeof(*items));
+	if (n_names && !items) { fprintf(stderr, "out of memory collecting loader images\n"); return 2; }
+	struct probe_names images = { items, 0, n_names };
+	dl_iterate_phdr(collect, &images);
+	printf("MAPS %zu\n", images.length);
+	fflush(stdout);
 	const char *found = NULL;
-	for (size_t i = 0; i < n_names; i++) {
+	for (size_t i = 0; i < images.length; i++) {
 		/* The main executable and the [vdso] carry no path here. */
-		if (names[i][0] != '/') continue;
+		if (images.items[i][0] != '/') continue;
 		/* Bionic can crash when the Android linker is dlopened, even with
 		 * RTLD_NOLOAD under QEMU. It cannot be the target library. */
-		if (is_android_linker(names[i])) continue;
+		if (is_android_linker(images.items[i])) continue;
 		/* RTLD_NOLOAD checks an already-mapped image without loading new ones. */
-		void *h2 = dlopen(names[i], RTLD_LAZY | RTLD_NOLOAD);
+		void *h2 = dlopen(images.items[i], RTLD_LAZY | RTLD_NOLOAD);
 		if (h2) dlclose(h2);
-		if (h2 == h) { found = names[i]; break; }
+		if (h2 == h) { found = images.items[i]; break; }
 	}
 	if (!found) { printf("NOMATCH %s loaded, but no mapped image carries that handle\n", argv[1]); return 1; }
 	if (access(found, F_OK) != 0) { printf("NOTHERE %s loader answered \"%s\", which does not exist\n", argv[1], found); return 1; }
@@ -138,7 +158,8 @@ int main(int argc, char **argv)
 }
 EOF
 
-if ! clang -std=gnu11 -Wall -O0 -o "$WORK/probe" "$WORK/probe.c" 2>"$WORK/build.txt"; then
+PROBE_CC="${PROBE_CC:-${CC:-clang}}"
+if ! "$PROBE_CC" -std=gnu11 -Wall -O0 -o "$WORK/probe" "$WORK/probe.c" 2>"$WORK/build.txt"; then
 	echo "FAIL  the probe itself does not compile in this environment"
 	sed 's/^/        /' "$WORK/build.txt" | head -10
 	exit 2
@@ -168,7 +189,7 @@ if [ -n "$LW_SRC" ]; then
 			exit 2
 		fi
 	fi
-	if ! make -C "$WORK/libwhich" CC="${CC:-clang}" libwhich > "$WORK/lw-build.txt" 2>&1; then
+	if ! make -C "$WORK/libwhich" CC="$PROBE_CC" libwhich > "$WORK/lw-build.txt" 2>&1; then
 		echo "FAIL  libwhich does not build in this environment"
 		tail -12 "$WORK/lw-build.txt" | sed 's/^/        /'
 		exit 2
@@ -223,8 +244,9 @@ for lib in $LIBS; do
 		if [ -n "$path" ]; then
 			printf 'OK    %-28s loader bound %s\n' "$lib" "$path"
 		else
-			printf 'FAIL  %-28s loaded (rc=%s) but the handle matched no mapped image: %s\n' \
-				"$lib" "$rc" "${out#*LOAD $lib ok}"
+			printf 'FAIL  %-28s loaded (rc=%s) but the handle matched no mapped image\n' \
+				"$lib" "$rc"
+			printf '%s\n' "$out" | sed -n '2,5p' | sed 's/^/         probe:  /'
 			fail=$((fail + 1))
 		fi
 		;;

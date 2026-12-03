@@ -58,6 +58,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install bounded QEMU user mode for 32-bit binaries
+        if: matrix.arch == 'arm' || matrix.arch == 'i686'
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y qemu-user-static binfmt-support
+          qemu-arm-static --version | head -1
+          qemu-i386-static --version | head -1
+
       - name: Download this ABI's QEMU-verified Bionic rootfs
         uses: actions/download-artifact@v4
         with:
@@ -66,7 +75,7 @@ jobs:
           run-id: ${{ inputs.rootfs_run_id || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify the rootfs and native runner capability
+      - name: Verify the rootfs and target execution mode
         id: rootfs
         shell: bash
         run: |
@@ -85,7 +94,25 @@ jobs:
             exit 2
           }
           cat "$status"
-          if ! grep -q '^native=pass ' "$status"; then
+          case "$ARCH" in
+            arm)
+              qemu=qemu-arm-static
+              ;;
+            i686)
+              qemu=qemu-i386-static
+              ;;
+            *)
+              qemu=
+              ;;
+          esac
+          if [ -n "$qemu" ]; then
+            command -v "$qemu" >/dev/null || {
+              echo "the $ARCH target requires the bounded QEMU user-mode runner" >&2
+              exit 20
+            }
+            "$qemu" --version | head -1
+            echo "Target execution for $ARCH: QEMU user mode (preflight rootfs already passed)"
+          elif ! grep -q '^native=pass ' "$status"; then
             echo "the selected GitHub runner cannot execute Termux $ARCH natively; refusing a costly source build" >&2
             exit 20
           fi
@@ -123,8 +150,8 @@ jobs:
           # curl out of Bionic processes; it is reached through the loopback proxy.
           install_host_wrapper sed
           if [ "$ARCH" = arm ] || [ "$ARCH" = i686 ]; then
-            # The preflight proved the runner can execute this ABI natively;
-            # keep its Bionic Python instead of crossing libc or using QEMU.
+            # The QEMU rootfs preflight validated this Bionic userland. Keep
+            # its Python so target-specific helper output is tested as well.
             python3 -c 'import platform; print("Build helper Python:", platform.system(), platform.machine(), platform.python_version())'
           fi
           sed --version | head -n 1
@@ -144,6 +171,10 @@ jobs:
           export REHEARSAL_CACHE="$RUNNER_TEMP/rehearse-cache"
           export REHEARSAL_LIBS_OUT="$RUNNER_TEMP/symlinked-libs.txt"
           export ANDROID_ROOT=/system ANDROID_DATA=/data
+          case "$ARCH" in
+            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
+            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
+          esac
           "$TERMUX_BUILDER_HOSTBIN/bash" scripts/rehearse-recipe.sh "$PKG"
 
       - name: Clone termux-packages and stage the Julia recipe
@@ -170,7 +201,6 @@ jobs:
           restore-keys: |
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
-            julia-deb-v2-${{ matrix.arch }}-3c2d3de9cf7bc60bc5cb1908d50a8d2981b867f029fb61dc243a75b3f471860f-
 
       - name: Repackage the cache hit with the current juliac launcher
         if: ${{ !inputs.gate_only && steps.cache.outputs.cache-matched-key != '' }}
@@ -196,6 +226,10 @@ jobs:
         run: |
           set -uo pipefail
           . "$TERMUX_BUILDER_ENV"
+          case "$ARCH" in
+            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
+            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
+          esac
           cd "$RUNNER_TEMP/tp"
           mkdir -p "$GITHUB_WORKSPACE/output"
           printf '%s\n' \
@@ -218,6 +252,10 @@ jobs:
         run: |
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
+          case "$ARCH" in
+            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
+            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
+          esac
           deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
           [[ -n "$deb" ]] || { echo "no Julia .deb was produced for $ARCH" >&2; exit 2; }
           deb_arch=$(dpkg-deb -f "$deb" Architecture)

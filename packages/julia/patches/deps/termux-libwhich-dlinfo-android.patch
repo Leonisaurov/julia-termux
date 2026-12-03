@@ -1,21 +1,72 @@
 # Termux/Bionic port: libwhich.c
 #
-# No dlinfo(RTLD_DI_LINKMAP) on Bionic, so -p answers from the dl_iterate_phdr
-# map.  The Android linker appears in that map but can crash if dlopened, even
-# with RTLD_NOLOAD under QEMU. It cannot be the library requested by Julia, so
-# skip it and compare only the other already-mapped images.
+# Bionic does not provide dlinfo(RTLD_DI_LINKMAP), so -p resolves a handle by
+# walking dl_iterate_phdr and checking already-loaded images. Bionic holds its
+# loader lock during callbacks; realloc inside one can deadlock or crash. Count
+# first, allocate after that callback returns, then fill the fixed-size vector.
+# Skip the Android linker, which cannot be the requested Julia system library
+# and crashes when dlopened by QEMU user mode.
 --- a/libwhich.c
 +++ b/libwhich.c
-@@ -224,7 +224,7 @@
-     return dynamic_libraries;
- }
+@@ -209,22 +209,45 @@
+ #elif defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__ELF__)
+ #include <link.h>
  
++struct vector_builder_t {
++    struct vector_t libraries;
++    size_t capacity;
++};
++
++int count_names(struct dl_phdr_info *info, size_t size, void *data)
++{
++    (void)info;
++    (void)size;
++    size_t *count = (size_t*)data;
++    (*count)++;
++    return 0;
++}
++
+ int get_names(struct dl_phdr_info *info, size_t size, void *data)
+ {
+-    struct vector_t *dynamic_libraries = (struct vector_t*)data;
+-    size_t i = dynamic_libraries->length++;
+-    dynamic_libraries->data = (const char**)realloc(dynamic_libraries->data, sizeof(char*) * dynamic_libraries->length);
+-    dynamic_libraries->data[i] = info->dlpi_name;
+-    return 0;
+-}
++    (void)size;
++    struct vector_builder_t *builder = (struct vector_builder_t*)data;
++    if (builder->libraries.length >= builder->capacity)
++        return 1;
++    builder->libraries.data[builder->libraries.length++] = info->dlpi_name;
++    return builder->libraries.length == builder->capacity;
++}
++
+ struct vector_t dllist()
+ {
+-    struct vector_t dynamic_libraries = {NULL, 0};
+-    dl_iterate_phdr(get_names, (void*)&dynamic_libraries);
+-    return dynamic_libraries;
+-}
+-
 -#if defined(__linux__) || defined(__FreeBSD__)  // Use `dlinfo` API, when supported
++    size_t capacity = 0;
++    dl_iterate_phdr(count_names, (void*)&capacity);
++    struct vector_builder_t builder = {{NULL, 0}, capacity};
++    if (capacity == 0)
++        return builder.libraries;
++    builder.libraries.data = (const char**)malloc(sizeof(char*) * capacity);
++    if (!builder.libraries.data)
++        return builder.libraries;
++    dl_iterate_phdr(get_names, (void*)&builder);
++    return builder.libraries;
++}
++
 +#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__)  // Use `dlinfo` API, when supported
  const char *dlpath(void *handle, struct vector_t name)
  {
      struct link_map *map;
-@@ -237,7 +237,20 @@
+@@ -237,7 +260,20 @@
  const char *dlpath(void *handle, struct vector_t name)
  {
      for (size_t i = 0; i < name.length; i++) {
