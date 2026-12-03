@@ -213,7 +213,7 @@ jobs:
         if: ${{ inputs.publish }}
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           RUN_ID: ${{ github.run_id }}
@@ -264,7 +264,7 @@ jobs:
         id: source
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ inputs.source_run_id }}
         run: |
@@ -336,7 +336,7 @@ jobs:
       - name: Publish the validated prerelease
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ inputs.release_tag || 'julia-bionic-factory-preview-20261202-r9' }}
           COMMIT: ${{ steps.source.outputs.head_sha }}

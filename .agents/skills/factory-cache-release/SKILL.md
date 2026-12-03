@@ -37,7 +37,8 @@ description: Use when building, validating, or publishing Julia Termux factory p
 - Publica sólo el artefacto de un run exitoso y ya verificado. El nombre de tag,
   sidecar URL/SHA, catálogo Termux, workflow, release notes y docs deben
   coincidir. Mantén la candidata como pre-release y no muevas `julia-latest`.
-- Los jobs de publicación deben usar `${{ github.token }}` y declarar
+- Los jobs de publicación deben usar el token automático de Actions
+  (`${{ secrets.GITHUB_TOKEN }}` o `${{ github.token }}`) y declarar
   `contents: write`; un secret opcional puede sustituirlo por un token distinto
   y revocar la ruta automática que ya funcionó. Ante `Resource not accessible by
   integration`, compara el token y los permisos efectivos con el último job de
