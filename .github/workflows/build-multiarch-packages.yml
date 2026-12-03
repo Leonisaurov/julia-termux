@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: ''
+      gate_only:
+        description: Run all four no-compile gates without building executable packages
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -52,15 +57,6 @@ jobs:
       PKG: julia
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install bounded QEMU user mode for 32-bit loader probes
-        if: matrix.arch == 'arm' || matrix.arch == 'i686'
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -qq -y qemu-user-static
-          qemu-arm-static --version | head -1
-          qemu-i386-static --version | head -1
 
       - name: Download this ABI's QEMU-verified Bionic rootfs
         uses: actions/download-artifact@v4
@@ -127,20 +123,8 @@ jobs:
           # curl out of Bionic processes; it is reached through the loopback proxy.
           install_host_wrapper sed
           if [ "$ARCH" = arm ] || [ "$ARCH" = i686 ]; then
-            # Keep Python Bionic and execute it with matching QEMU user mode.
-            # Calling glibc Python from a 32-bit Bionic process crashes on this runner.
-            case "$ARCH" in arm) qemu=qemu-arm-static ;; i686) qemu=qemu-i386-static ;; esac
-            for name in python python3; do
-              path="$PREFIX/bin/$name"
-              if [ -e "$path" ] || [ -L "$path" ]; then mv "$path" "$path.termux"; fi
-              cat > "$path" <<SH
-          #!/data/data/com.termux/files/usr/bin/sh
-          unset LD_PRELOAD LD_LIBRARY_PATH
-          exec "$TERMUX_BUILDER_HOSTBIN/$qemu" -L / \
-            -E "LD_LIBRARY_PATH=$PREFIX/lib" "$PREFIX/bin/python3.termux" "\$@"
-          SH
-              chmod 755 "$path"
-            done
+            # The preflight proved the runner can execute this ABI natively;
+            # keep its Bionic Python instead of crossing libc or using QEMU.
             python3 -c 'import platform; print("Build helper Python:", platform.system(), platform.machine(), platform.python_version())'
           fi
           sed --version | head -n 1
@@ -160,13 +144,10 @@ jobs:
           export REHEARSAL_CACHE="$RUNNER_TEMP/rehearse-cache"
           export REHEARSAL_LIBS_OUT="$RUNNER_TEMP/symlinked-libs.txt"
           export ANDROID_ROOT=/system ANDROID_DATA=/data
-          case "$ARCH" in
-            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
-            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
-          esac
           "$TERMUX_BUILDER_HOSTBIN/bash" scripts/rehearse-recipe.sh "$PKG"
 
       - name: Clone termux-packages and stage the Julia recipe
+        if: ${{ !inputs.gate_only }}
         id: tp
         shell: bash
         run: |
@@ -180,6 +161,7 @@ jobs:
           echo "repo_stamp=$(sha256sum "$RUNNER_TEMP/Packages" | cut -c 1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore this ABI's verified Julia package cache
+        if: ${{ !inputs.gate_only }}
         id: cache
         uses: actions/cache/restore@v4
         with:
@@ -191,7 +173,7 @@ jobs:
             julia-deb-v2-${{ matrix.arch }}-3c2d3de9cf7bc60bc5cb1908d50a8d2981b867f029fb61dc243a75b3f471860f-
 
       - name: Repackage the cache hit with the current juliac launcher
-        if: steps.cache.outputs.cache-matched-key != ''
+        if: ${{ !inputs.gate_only && steps.cache.outputs.cache-matched-key != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -209,15 +191,11 @@ jobs:
           cp -a "$payload/." "$PREFIX/"
 
       - name: Build the Julia package with one compile job
-        if: steps.cache.outputs.cache-matched-key == ''
+        if: ${{ !inputs.gate_only && steps.cache.outputs.cache-matched-key == '' }}
         shell: bash
         run: |
           set -uo pipefail
           . "$TERMUX_BUILDER_ENV"
-          case "$ARCH" in
-            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
-            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
-          esac
           cd "$RUNNER_TEMP/tp"
           mkdir -p "$GITHUB_WORKSPACE/output"
           printf '%s\n' \
@@ -235,14 +213,11 @@ jobs:
           exit "$rc"
 
       - name: Verify the executable package and run Julia plus BLAS
+        if: ${{ !inputs.gate_only }}
         shell: bash
         run: |
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
-          case "$ARCH" in
-            arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
-            i686) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-i386-static" ;;
-          esac
           deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
           [[ -n "$deb" ]] || { echo "no Julia .deb was produced for $ARCH" >&2; exit 2; }
           deb_arch=$(dpkg-deb -f "$deb" Architecture)
@@ -308,6 +283,7 @@ jobs:
           echo "PASS  $ARCH executable .deb; ELF machine: $machine"
 
       - name: Package .deb, pacman archive, bundle and checksums
+        if: ${{ !inputs.gate_only }}
         shell: bash
         run: |
           set -euo pipefail
@@ -325,13 +301,14 @@ jobs:
           cat bundle/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save a successful architecture-specific package cache
-        if: success() && steps.cache.outputs.cache-matched-key == ''
+        if: ${{ success() && !inputs.gate_only && steps.cache.outputs.cache-matched-key == '' }}
         uses: actions/cache/save@v4
         with:
           path: output
           key: julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
 
       - name: Upload this ABI's executable packages
+        if: ${{ !inputs.gate_only }}
         uses: actions/upload-artifact@v4
         with:
           name: julia-termux-${{ matrix.arch }}
@@ -351,7 +328,7 @@ jobs:
   android-emulator:
     name: Final native Android x86_64 package smoke
     needs: build
-    if: ${{ needs.build.result == 'success' }}
+    if: ${{ needs.build.result == 'success' && !inputs.gate_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
