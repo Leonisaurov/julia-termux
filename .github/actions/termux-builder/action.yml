@@ -210,12 +210,12 @@ runs:
           "$target_qemu" -L / \
             -E "LD_PRELOAD=$ROOT/lib/libtermux-exec.so" \
             -E "PATH=$ROOT/bin:$host_path" -E "TMPDIR=$ROOT/tmp" \
-            "$ROOT/bin/bash" "$ROOT/bin/apt" install -y termux-elf-cleaner \
+            "$ROOT/bin/apt" install -y termux-elf-cleaner \
             > "$RUNNER_TEMP/apt-elfcleaner.log" 2>&1 || rc=$?
         else
           env LD_PRELOAD="$ROOT/lib/libtermux-exec.so" \
             PATH="$ROOT/bin:$host_path" TMPDIR="$ROOT/tmp" \
-            "$ROOT/bin/bash" "$ROOT/bin/apt" install -y termux-elf-cleaner \
+            "$ROOT/bin/apt" install -y termux-elf-cleaner \
             > "$RUNNER_TEMP/apt-elfcleaner.log" 2>&1 || rc=$?
         fi
         # Keep host tools isolated from the Bionic environment when printing logs.
