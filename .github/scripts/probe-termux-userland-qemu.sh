@@ -52,6 +52,10 @@ mkdir -p "$PREFIX"
 for deb in "$WORK"/debs/*.deb; do
 	dpkg-deb -x "$deb" "$ROOTFS"
 done
+# The Android bootstrap fixture is extracted with sudo and carries Termux's
+# device ownership/modes (typically 0700). CI runs dpkg-deb as an unprivileged
+# user, so give this disposable prefix to the runner before adding packages.
+sudo chown -R "$(id -u):$(id -g)" "$PREFIX"
 [[ -x "$PREFIX/bin/bash" && -x "$PREFIX/bin/dpkg" ]] || {
 	echo "Termux bash/dpkg did not materialise for $ARCH" >&2
 	exit 4

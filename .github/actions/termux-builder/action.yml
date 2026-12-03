@@ -1,8 +1,8 @@
 name: Materialise a Termux build prefix
 description: >
-  Recreate, on a Linux arm64 runner, the environment termux-packages' build-package.sh
-  expects on a phone: /system present (that file is what switches on
-  TERMUX_ON_DEVICE_BUILD), a $PREFIX holding Termux's own binaries, and a dpkg database
+  Recreate, on a matching Linux ABI runner, the environment termux-packages'
+  build-package.sh expects on a phone: /system present (that file switches on
+  TERMUX_ON_DEVICE_BUILD), a $PREFIX holding Termux binaries, and a dpkg database
   that reports every package the build needs as installed.
 
   Nothing in here uses the network from inside the prefix: bionic's resolver returns
@@ -14,6 +14,18 @@ description: >
   path, which is the one already validated on a device.
 
 inputs:
+  architecture:
+    description: Termux repository architecture (aarch64, arm, i686, or x86_64).
+    required: false
+    default: aarch64
+  bionic-rootfs:
+    description: Optional verified Android Bionic rootfs tarball; defaults to the pinned aarch64 fixture.
+    required: false
+    default: ''
+  bionic-rootfs-sha256:
+    description: Expected SHA256 when bionic-rootfs is provided.
+    required: false
+    default: ''
   recipe:
     description: >
       Path, relative to the repository, of a termux-packages build.sh whose
@@ -33,19 +45,36 @@ runs:
   steps:
     - name: Materialise the Android runtime
       shell: bash
+      env:
+        ARCH: ${{ inputs.architecture }}
+        SYSTEM_ROOTFS: ${{ inputs.bionic-rootfs }}
+        SYSTEM_ROOTFS_SHA256: ${{ inputs.bionic-rootfs-sha256 }}
       run: |
         set -euo pipefail
+        case "$ARCH" in aarch64|arm|i686|x86_64) ;; *) echo "unsupported Termux architecture: $ARCH" >&2; exit 2 ;; esac
         ROOT=/data/data/com.termux/files/usr
-        # /system comes from the ci/probe-rootfs branch of this repository: an archive of
-        # the Android dynamic loader and its config.  Bionic ELFs on this runner have
-        # PT_INTERP /system/bin/linker64, so without it nothing Termux-shipped can execute;
-        # probe-bionic-exec (run 37716844030) measured that.  Treat the branch as a build
-        # asset, not as scratch: deleting it breaks every job that uses this action.
-        git -C "$GITHUB_WORKSPACE" fetch --depth 1 origin ci/probe-rootfs
-        git -C "$GITHUB_WORKSPACE" show FETCH_HEAD:ci-probe-rootfs.tar.gz > "$RUNNER_TEMP/rootfs.tar.gz"
-        echo "1f2e6ab823955f2220561191b2bfe1715b84b8fdc8ed5c7e7d9b20cc690fd746  $RUNNER_TEMP/rootfs.tar.gz" \
-          | sha256sum -c -
-        sudo tar -xzf "$RUNNER_TEMP/rootfs.tar.gz" -C / system
+        if [ -n "$SYSTEM_ROOTFS" ]; then
+          [ -f "$SYSTEM_ROOTFS" ] || { echo "Bionic rootfs is missing: $SYSTEM_ROOTFS" >&2; exit 2; }
+          [[ "$SYSTEM_ROOTFS_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || {
+            echo "a verified Bionic rootfs requires a SHA256 pin" >&2; exit 2;
+          }
+          actual=$(sha256sum "$SYSTEM_ROOTFS" | awk '{print $1}')
+          [[ "$actual" == "$SYSTEM_ROOTFS_SHA256" ]] || {
+            echo "Bionic rootfs SHA256 mismatch: $actual" >&2; exit 2;
+          }
+          sudo tar -xzf "$SYSTEM_ROOTFS" -C /
+        else
+          [ "$ARCH" = aarch64 ] || {
+            echo "non-aarch64 builds must supply a verified Bionic rootfs" >&2; exit 2;
+          }
+          # This pinned fixture is the source used by the already-validated
+          # aarch64 builder. Other ABIs supply the rootfs proven by the QEMU gate.
+          git -C "$GITHUB_WORKSPACE" fetch --depth 1 origin ci/probe-rootfs
+          git -C "$GITHUB_WORKSPACE" show FETCH_HEAD:ci-probe-rootfs.tar.gz > "$RUNNER_TEMP/rootfs.tar.gz"
+          echo "1f2e6ab823955f2220561191b2bfe1715b84b8fdc8ed5c7e7d9b20cc690fd746  $RUNNER_TEMP/rootfs.tar.gz" \
+            | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/rootfs.tar.gz" -C / system
+        fi
         # build-package.sh:38 enables on-device mode on this file's existence, and its
         # target arch then comes from `dpkg --print-architecture`.
         sudo mkdir -p /system/bin
@@ -56,6 +85,7 @@ runs:
     - name: Resolve the closure the build needs
       shell: bash
       env:
+        ARCH: ${{ inputs.architecture }}
         RECIPE: ${{ inputs.recipe }}
         EXTRA: ${{ inputs.packages }}
       run: |
@@ -70,7 +100,7 @@ runs:
           # Source the recipe in its package-shell context rather than scraping
           # only direct assignments: architecture-conditional runtime deps (such
           # as SuiteSparse on 64-bit Termux) must be part of this exact closure.
-          recipe_deps=$(TERMUX_ARCH=aarch64 bash -c '
+          recipe_deps=$(TERMUX_ARCH="$ARCH" bash -c '
             set -e
             source "$1"
             printf "%s\n%s\n" "${TERMUX_PKG_DEPENDS:-}" "${TERMUX_PKG_BUILD_DEPENDS:-}"
@@ -90,7 +120,7 @@ runs:
         # packages-cf.termux.dev serves an AAAA record; these runners resolve IPv4 only,
         # so the plain hostname is used here and apt is forced to IPv4 below.
         curl --fail --silent --show-error --location --retry 3 \
-          https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-aarch64/Packages.gz \
+          "https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-${ARCH}/Packages.gz" \
           -o "$RUNNER_TEMP/Packages.gz"
         gzip -dc "$RUNNER_TEMP/Packages.gz" > "$RUNNER_TEMP/Packages"
         rc=0
