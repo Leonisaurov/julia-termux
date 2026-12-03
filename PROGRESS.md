@@ -32,8 +32,9 @@ cambiar el endpoint de permisos de Actions (403 `Resource not accessible by
 integration`), así que queda pendiente revisar esa política desde una sesión con
 acceso administrativo a Actions. La comparación exacta del token de r7 en el
 intento `47043390338` también verificó checksums y falló con el mismo 403 al
-crear la release. No se creó el tag r9; r8 sigue siendo la última descarga
-publicada.
+crear la release. El reintento `47044064026` volvió a verificar el bundle y
+falló igual; el runner todavía reportó `Actions: read`, `Contents: write`. No se
+creó el tag r9; r8 sigue siendo la última descarga publicada.
 
 La expansión pasó gate ARM64/Bionic, precompiló 70 dependencias en serie por
 debajo del límite de 2.5 GiB y cargó el conjunto desde un depot limpio con
