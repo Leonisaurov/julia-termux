@@ -127,12 +127,19 @@ for wf in "${WORKFLOWS[@]}"; do
 	fi
 done
 
-# A `uses: ./path` step must name a directory that actually carries an action.yml:
-# GitHub resolves it against the repository root when the job starts, so a stale path
-# costs a full runner spin-up for an error a filesystem check gives for free.
+# A local `uses: ./path` must resolve either to a composite action directory or to a
+# reusable workflow file that declares `workflow_call`. GitHub resolves it against the
+# repository root when the job starts, so a stale path costs a full runner spin-up.
 for wf in "${WORKFLOWS[@]}"; do
 	while IFS= read -r ref; do
-		if [ -f "$REPO_ROOT/${ref}/action.yml" ] || [ -f "$REPO_ROOT/${ref}/action.yaml" ]; then
+		if [[ "$ref" == .github/workflows/*.yml || "$ref" == .github/workflows/*.yaml ]]; then
+			if [ -f "$REPO_ROOT/$ref" ] && grep -Eq '^[[:space:]]+workflow_call:' "$REPO_ROOT/$ref"; then
+				printf 'OK    %s -> %s (reusable workflow)\n' "${wf#"$REPO_ROOT"/}" "$ref"
+			else
+				printf 'FAIL  %s -> %s (missing reusable workflow)\n' "${wf#"$REPO_ROOT"/}" "$ref"
+				fail=$((fail + 1))
+			fi
+		elif [ -f "$REPO_ROOT/${ref}/action.yml" ] || [ -f "$REPO_ROOT/${ref}/action.yaml" ]; then
 			printf 'OK    %s -> %s\n' "${wf#"$REPO_ROOT"/}" "$ref"
 		else
 			printf 'FAIL  %s -> %s (no action.yml)\n' "${wf#"$REPO_ROOT"/}" "$ref"

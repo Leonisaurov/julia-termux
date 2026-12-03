@@ -132,8 +132,55 @@ def image_path(root: Path, relative: str) -> Path:
     raise ValueError(f"too many symlinks resolving Android system file: {relative}")
 
 
-def mount_system_image(raw_image: Path, mountpoint: Path) -> tuple[bool, str | None]:
-    """Mount a raw ext4 image or the ext4 partition inside an Android GPT image."""
+def android_system_prefix(root: Path, linker: str) -> str:
+    """Find whether this partition stores the system root directly or below /system."""
+    for prefix in ("", "system/", "system/system/"):
+        try:
+            image_path(root, f"{prefix}{linker}")
+            return prefix
+        except FileNotFoundError:
+            continue
+    print("Android partition root entries: " + ", ".join(sorted(entry.name for entry in root.iterdir())[:40]))
+    nested_system = root / "system"
+    if nested_system.is_dir():
+        print("Android partition /system entries: " + ", ".join(sorted(entry.name for entry in nested_system.iterdir())[:40]))
+        nested_nested_system = nested_system / "system"
+        if nested_nested_system.is_dir():
+            print("Android partition /system/system entries: " + ", ".join(sorted(entry.name for entry in nested_nested_system.iterdir())[:40]))
+    raise FileNotFoundError(f"Android partition contains no {linker}")
+
+
+def gpt_partitions(image: Path) -> list[tuple[int, str]]:
+    """Read GPT partition start sectors and labels without relying on kernel parsing."""
+    sector_size = 512
+    with image.open("rb") as stream:
+        stream.seek(sector_size)
+        header = stream.read(92)
+        if len(header) < 92 or header[:8] != b"EFI PART":
+            return []
+        entries_lba = struct.unpack_from("<Q", header, 72)[0]
+        entry_count = struct.unpack_from("<I", header, 80)[0]
+        entry_size = struct.unpack_from("<I", header, 84)[0]
+        if not (0 < entry_count <= 4096 and 128 <= entry_size <= 4096):
+            raise ValueError("invalid Android GPT partition table dimensions")
+        stream.seek(entries_lba * sector_size)
+        result = []
+        for index in range(entry_count):
+            entry = stream.read(entry_size)
+            if len(entry) != entry_size:
+                raise ValueError("truncated Android GPT partition table")
+            if entry[:16] == bytes(16):
+                continue
+            first_sector = struct.unpack_from("<Q", entry, 32)[0]
+            label = entry[56:min(entry_size, 128)].decode("utf-16le", errors="replace").rstrip("\0")
+            result.append((first_sector, label or f"partition-{index + 1}"))
+        return result
+
+
+def mount_system_image(
+    raw_image: Path, mountpoint: Path, linker: str
+) -> tuple[bool, str | None, str]:
+    """Mount a raw ext4 image or find the Android system GPT partition."""
     with raw_image.open("rb") as stream:
         stream.seek(1024 + 0x38)
         ext4_magic = stream.read(2)
@@ -146,7 +193,11 @@ def mount_system_image(raw_image: Path, mountpoint: Path) -> tuple[bool, str | N
             ["sudo", "mount", "-o", f"loop,{mount_options}", str(raw_image), str(mountpoint)],
             check=True,
         )
-        return True, None
+        try:
+            return True, None, android_system_prefix(mountpoint, linker)
+        except Exception:
+            subprocess.run(["sudo", "umount", str(mountpoint)], check=False)
+            raise
 
     # Current Google emulator SDK images are GPT disk images. The system ext4
     # filesystem lives in a partition, so mounting the whole image reports a
@@ -166,7 +217,16 @@ def mount_system_image(raw_image: Path, mountpoint: Path) -> tuple[bool, str | N
             for line in block_devices.splitlines()
             if len(line.split()) == 2 and line.split()[1] == "part"
         ]
+        attempted_starts = set()
         for partition in partitions:
+            start = subprocess.run(
+                ["lsblk", "--noheadings", "--raw", "--output", "START", partition],
+                check=False,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            if start.isdigit():
+                attempted_starts.add(int(start))
             filesystem = subprocess.run(
                 ["sudo", "blkid", "-p", "-s", "TYPE", "-o", "value", partition],
                 check=False,
@@ -175,13 +235,53 @@ def mount_system_image(raw_image: Path, mountpoint: Path) -> tuple[bool, str | N
             ).stdout.strip()
             if filesystem != "ext4":
                 continue
-            subprocess.run(
-                ["sudo", "mount", "-o", mount_options, partition, str(mountpoint)],
-                check=True,
-            )
-            print(f"mounted Android system partition: {partition}")
-            return True, loop_device
-        raise ValueError(f"no ext4 partition found in Android disk image {raw_image}")
+            try:
+                subprocess.run(
+                    ["sudo", "mount", "-o", mount_options, partition, str(mountpoint)],
+                    check=True,
+                )
+            except subprocess.CalledProcessError:
+                continue
+            try:
+                prefix = android_system_prefix(mountpoint, linker)
+                print(f"mounted Android system partition: {partition} (root prefix: {prefix or '/'})")
+                return True, loop_device, prefix
+            except FileNotFoundError:
+                subprocess.run(["sudo", "umount", str(mountpoint)], check=True)
+
+        # Some Android SDK system.img files have a valid GPT after a protective
+        # MBR, but Linux exposes only that MBR entry as loopXp1. Read GPT entries
+        # directly and mount ext4 filesystems by byte offset as a bounded fallback.
+        gpt_entries = gpt_partitions(raw_image)
+        print("Android GPT entries: " + (", ".join(f"{label}@{sector}" for sector, label in gpt_entries) or "none"))
+        for start_sector, label in gpt_entries:
+            if start_sector in attempted_starts:
+                continue
+            offset = start_sector * 512
+            if offset + 1082 > raw_image.stat().st_size:
+                continue
+            with raw_image.open("rb") as stream:
+                stream.seek(offset + 1024 + 0x38)
+                partition_magic = stream.read(2)
+            if partition_magic != b"\x53\xef":
+                continue
+            try:
+                subprocess.run(
+                    ["sudo", "mount", "-o", f"loop,offset={offset},{mount_options}", str(raw_image), str(mountpoint)],
+                    check=True,
+                )
+            except subprocess.CalledProcessError:
+                continue
+            try:
+                prefix = android_system_prefix(mountpoint, linker)
+                print(f"mounted Android GPT system partition: {label} (sector {start_sector}, root prefix: {prefix or '/'})")
+                return True, loop_device, prefix
+            except FileNotFoundError:
+                subprocess.run(["sudo", "umount", str(mountpoint)], check=True)
+        raise ValueError(
+            f"no Android system partition containing {linker} in {raw_image}; "
+            f"loop partitions={partitions}; GPT ext4 candidates exhausted"
+        )
     except Exception:
         subprocess.run(["sudo", "losetup", "--detach", loop_device], check=False)
         raise
@@ -219,9 +319,9 @@ def main() -> int:
         mounted = False
         loop_device = None
         try:
-            mounted, loop_device = mount_system_image(raw_image, mountpoint)
+            mounted, loop_device, source_prefix = mount_system_image(raw_image, mountpoint, linker)
             for relative in image_paths:
-                source_relative = relative.removeprefix("system/")
+                source_relative = source_prefix + relative.removeprefix("system/")
                 source = image_path(mountpoint, source_relative)
                 destination = rootfs / relative
                 destination.parent.mkdir(parents=True, exist_ok=True)

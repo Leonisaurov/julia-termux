@@ -1,0 +1,343 @@
+name: Build Julia Termux executable packages by ABI
+
+on:
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Termux ABI to build (all is the full four-ABI matrix)
+        type: choice
+        options: [all, aarch64, arm, i686, x86_64]
+        default: all
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: julia-multiarch-packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bionic-preflight:
+    uses: ./.github/workflows/probe-multiarch-bionic.yml
+    permissions:
+      contents: read
+
+  build:
+    name: Build Julia .deb for ${{ matrix.arch }}
+    needs: bionic-preflight
+    if: ${{ inputs.architecture == 'all' || inputs.architecture == matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - arch: arm
+            runner: ubuntu-24.04-arm
+          - arch: i686
+            runner: ubuntu-24.04
+          - arch: x86_64
+            runner: ubuntu-24.04
+    env:
+      ARCH: ${{ matrix.arch }}
+      RECIPE: packages/julia/build.sh
+      PKG: julia
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download this ABI's QEMU-verified Bionic rootfs
+        uses: actions/download-artifact@v4
+        with:
+          name: termux-bionic-rootfs-${{ matrix.arch }}
+          path: ${{ runner.temp }}/bionic-rootfs
+
+      - name: Verify the rootfs and native runner capability
+        id: rootfs
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/bionic-rootfs/termux-system-rootfs-$ARCH.tar.gz"
+          checksum="$archive.sha256"
+          status="$RUNNER_TEMP/bionic-rootfs/native-target-$ARCH.txt"
+          [[ -s "$archive" && -s "$checksum" && -s "$status" ]] || {
+            echo "the QEMU preflight did not upload a complete $ARCH rootfs" >&2
+            exit 2
+          }
+          expected=$(awk 'NR == 1 {print $1}' "$checksum")
+          actual=$(sha256sum "$archive" | awk '{print $1}')
+          [[ "$expected" =~ ^[[:xdigit:]]{64}$ && "$expected" == "$actual" ]] || {
+            echo "Bionic rootfs checksum mismatch for $ARCH" >&2
+            exit 2
+          }
+          cat "$status"
+          if ! grep -q '^native=pass ' "$status"; then
+            echo "the selected GitHub runner cannot execute Termux $ARCH natively; refusing a costly source build" >&2
+            exit 20
+          fi
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "sha256=$actual" >> "$GITHUB_OUTPUT"
+
+      - name: Materialise the matching Termux build prefix
+        uses: ./.github/actions/termux-builder
+        with:
+          architecture: ${{ matrix.arch }}
+          bionic-rootfs: ${{ steps.rootfs.outputs.archive }}
+          bionic-rootfs-sha256: ${{ steps.rootfs.outputs.sha256 }}
+          recipe: ${{ env.RECIPE }}
+
+      - name: Run the no-compile recipe gate for this ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          bash scripts/check-architecture-config.sh
+          export REHEARSAL_ARCH="$ARCH"
+          export REHEARSAL_CACHE="$RUNNER_TEMP/rehearse-cache"
+          export REHEARSAL_LIBS_OUT="$RUNNER_TEMP/symlinked-libs.txt"
+          bash scripts/rehearse-recipe.sh "$PKG"
+
+      - name: Clone termux-packages and stage the Julia recipe
+        id: tp
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/termux/termux-packages "$RUNNER_TEMP/tp"
+          echo "sha=$(git -C "$RUNNER_TEMP/tp" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          rm -rf "$RUNNER_TEMP/tp/packages/$PKG"
+          cp -a "packages/$PKG" "$RUNNER_TEMP/tp/packages/$PKG"
+          rm -rf "$RUNNER_TEMP/tp/packages/juliac"
+          cp -a packages/juliac "$RUNNER_TEMP/tp/packages/juliac"
+          echo "repo_stamp=$(sha256sum "$RUNNER_TEMP/Packages" | cut -c 1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore this ABI's verified Julia package cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: output
+          key: julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
+          restore-keys: |
+            julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
+            julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
+
+      - name: Repackage the cache hit with the current juliac launcher
+        if: steps.cache.outputs.cache-matched-key != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
+          [[ -n "$deb" ]] || { echo "package cache has no $ARCH Julia .deb" >&2; exit 2; }
+          work=$(mktemp -d "$RUNNER_TEMP/repack.XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          dpkg-deb -R "$deb" "$work"
+          payload="$work/data/data/com.termux/files/usr"
+          install -m 700 packages/juliac/juliac "$payload/bin/juliac"
+          size=$(du -sk "$work/data" | cut -f1)
+          sed -i "s/^Installed-Size: .*/Installed-Size: $size/" "$work/DEBIAN/control"
+          dpkg-deb -b "$work" "$deb"
+          cp -a "$payload/." "$PREFIX/"
+
+      - name: Build the Julia package with one compile job
+        if: steps.cache.outputs.cache-matched-key == ''
+        shell: bash
+        run: |
+          set -uo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          cd "$RUNNER_TEMP/tp"
+          mkdir -p "$GITHUB_WORKSPACE/output"
+          printf '%s\n' \
+            '#!/data/data/com.termux/files/usr/bin/bash' \
+            'set -uo pipefail' \
+            'cd "$RUNNER_TEMP/tp" || exit 1' \
+            './build-package.sh -s --format debian -j 1 -o "$GITHUB_WORKSPACE/output" "$PKG"' \
+            > "$RUNNER_TEMP/run-build.sh"
+          chmod 755 "$RUNNER_TEMP/run-build.sh"
+          rc=0
+          timeout --signal=TERM --kill-after=30s 18000s nice -n 19 \
+            "$RUNNER_TEMP/run-build.sh" 2>&1 | tee "$RUNNER_TEMP/build.log" || rc=${PIPESTATUS[0]}
+          echo "Termux build exit code: $rc"
+          ls -lh "$GITHUB_WORKSPACE/output"
+          exit "$rc"
+
+      - name: Verify the executable package and run Julia plus BLAS
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
+          [[ -n "$deb" ]] || { echo "no Julia .deb was produced for $ARCH" >&2; exit 2; }
+          deb_arch=$(dpkg-deb -f "$deb" Architecture)
+          [[ "$deb_arch" == "$ARCH" ]] || {
+            echo "wrong .deb architecture: $deb_arch (expected $ARCH)" >&2; exit 2;
+          }
+          expected_machine=
+          case "$ARCH" in
+            aarch64) expected_machine='AArch64'; system_lib=/system/lib64/libm.so ;;
+            arm) expected_machine='ARM'; system_lib=/system/lib/libm.so ;;
+            i686) expected_machine='Intel 80386'; system_lib=/system/lib/libm.so ;;
+            x86_64) expected_machine='Advanced Micro Devices X86-64'; system_lib=/system/lib64/libm.so ;;
+          esac
+          elf="$PREFIX/lib/julia/sys.so"
+          [[ -s "$elf" && -e "$system_lib" ]] || {
+            echo "missing Julia system image or Bionic libm for $ARCH" >&2; exit 2;
+          }
+          machine=$(readelf -h "$elf" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')
+          [[ "$machine" == "$expected_machine" ]] || {
+            echo "wrong ELF machine: $machine (expected $expected_machine)" >&2; exit 3;
+          }
+          created_aliases=()
+          for directory in "$PREFIX/lib" "$PREFIX/lib/julia"; do
+            if [ ! -e "$directory/libm.so" ]; then
+              ln -s "$system_lib" "$directory/libm.so"
+              created_aliases+=("$directory/libm.so")
+            fi
+          done
+          cleanup_aliases() { for alias in "${created_aliases[@]}"; do rm -f "$alias"; done; }
+          trap cleanup_aliases EXIT
+          export JULIA_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+          export JULIA_CPU_TARGET=generic
+          timeout --signal=TERM --kill-after=10s 240s nice -n 19 \
+            "$PREFIX/bin/julia" --startup-file=no -e '
+              using LinearAlgebra
+              A = [1.0 2.0; 3.0 4.0]
+              @assert A * A == [7.0 10.0; 15.0 22.0]
+              println("Julia ", VERSION, " + Termux BLAS: PASS")
+            '
+          dpkg-deb -f "$deb" Package Version Architecture
+          echo "PASS  $ARCH executable .deb; ELF machine: $machine"
+
+      - name: Package .deb, pacman archive, bundle and checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
+          mkdir -p bundle
+          cp "$deb" bundle/
+          bash scripts/make-pacman-pkg.sh "$deb" "$GITHUB_WORKSPACE/bundle"
+          pacman_pkg=$(find bundle -maxdepth 1 -type f -name "julia-*-${ARCH}.pkg.tar.xz" -print -quit)
+          [[ -n "$pacman_pkg" ]] || { echo "pacman package missing for $ARCH" >&2; exit 2; }
+          (cd bundle && tar -czf "julia-termux-${ARCH}.tar.gz" \
+            "$(basename "$deb")" "$(basename "$pacman_pkg")")
+          (cd bundle && sha256sum "$(basename "$deb")" \
+            "$(basename "$pacman_pkg")" "julia-termux-${ARCH}.tar.gz" > SHA256SUMS.txt)
+          cat bundle/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save a successful architecture-specific package cache
+        if: success() && steps.cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: output
+          key: julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
+
+      - name: Upload this ABI's executable packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: julia-termux-${{ matrix.arch }}
+          path: bundle
+          if-no-files-found: error
+          retention-days: 14
+
+  android-emulator:
+    name: Final native Android x86_64 package smoke
+    needs: build
+    if: ${{ (inputs.architecture == 'all' || inputs.architecture == 'x86_64') && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the verified x86_64 package bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: julia-termux-x86_64
+          path: ${{ runner.temp }}/julia-x86_64
+
+      - name: Download the pinned x86_64 Termux debug APK
+        shell: bash
+        env:
+          APK_VERSION: v0.118.3
+          APK_SHA256: 3550e61f4d9eb49b712fd1bd9519dc37085a4d8eb597c57a340f0a64859b7144
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/termux-app-x86_64-debug.apk"
+          url="https://github.com/termux/termux-app/releases/download/$APK_VERSION/termux-app_${APK_VERSION}%2Bgithub-debug_x86_64.apk"
+          curl --fail --silent --show-error --location --retry 3 "$url" -o "$apk"
+          actual=$(sha256sum "$apk" | awk '{print $1}')
+          [[ "$actual" == "$APK_SHA256" ]] || { echo "Termux APK checksum mismatch" >&2; exit 2; }
+
+      - name: Prepare verified offline runtime dependency packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/x86_64-runtime-deps"
+          mkdir -p "$work/debs"
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+            https://packages.termux.dev/apt/termux-main/dists/stable/main/binary-x86_64/Packages.gz \
+            -o "$work/Packages.gz"
+          gzip -dc "$work/Packages.gz" > "$work/Packages"
+          recipe_deps=$(TERMUX_ARCH=x86_64 bash -c 'source "$1"; printf "%s\n" "${TERMUX_PKG_DEPENDS:-}"' _ packages/julia/build.sh)
+          mapfile -t roots < <(printf '%s\n' "$recipe_deps" | tr ',' '\n' | \
+            sed 's/^ *//; s/ *$//; s/[<>(].*$//; s/\*.*$//' | grep -v '^$' | sort -u)
+          roots+=(util-linux)
+          python3 .github/scripts/termux-closure-resolver.py \
+            --no-default-roots --with-sha256 "$work/Packages" "${roots[@]}" \
+            > "$work/packages.tsv" 2> "$work/resolver.log"
+          cat "$work/resolver.log"
+          : > "$work/SHA256SUMS"
+          while IFS=$'\t' read -r package_path expected_sha256; do
+            [[ "$package_path" == pool/* && "$expected_sha256" =~ ^[[:xdigit:]]{64}$ ]] || exit 3
+            deb="$work/debs/${package_path##*/}"
+            curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
+              "https://packages.termux.dev/apt/termux-main/$package_path" -o "$deb"
+            printf '%s  %s\n' "$expected_sha256" "$deb" >> "$work/SHA256SUMS"
+          done < "$work/packages.tsv"
+          sha256sum --check "$work/SHA256SUMS"
+          tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
+            -czf "$RUNNER_TEMP/x86_64-runtime-debs.tar.gz" -C "$work" debs
+          sha256sum "$RUNNER_TEMP/x86_64-runtime-debs.tar.gz" \
+            > "$RUNNER_TEMP/x86_64-runtime-debs.tar.gz.sha256"
+
+      - name: Require KVM acceleration for the final Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo modprobe kvm
+          if grep -qw vmx /proc/cpuinfo; then sudo modprobe kvm_intel || true; fi
+          if grep -qw svm /proc/cpuinfo; then sudo modprobe kvm_amd || true; fi
+          if [[ ! -e /dev/kvm ]]; then
+            echo "GitHub runner has no /dev/kvm; refusing TCG emulation" >&2
+            exit 1
+          fi
+          sudo chmod 0666 /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+
+      - name: Run the final Android emulator package smoke
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        with:
+          api-level: "35"
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          emulator-port: 5554
+          cores: 2
+          ram-size: 3072M
+          heap-size: 512M
+          disk-size: 8G
+          emulator-boot-timeout: 600
+          disable-animations: true
+          emulator-options: -accel on -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: bash .github/scripts/run-android-x86_64-package-smoke.sh "$RUNNER_TEMP/termux-app-x86_64-debug.apk" "$RUNNER_TEMP/julia-x86_64/julia_1.12.6_x86_64.deb" "$RUNNER_TEMP/x86_64-runtime-debs.tar.gz"
+
+      - name: Upload Android emulator logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-multiarch-package-logcat-${{ github.run_id }}
+          path: ${{ runner.temp }}/android-emulator-logcat.txt
+          if-no-files-found: ignore
+          retention-days: 3

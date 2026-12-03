@@ -23,8 +23,17 @@ set -uo pipefail
 PKG="${1:-julia}"
 PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+REHEARSAL_ARCH="${REHEARSAL_ARCH:-aarch64}"
 RECIPE="$REPO_ROOT/packages/$PKG/build.sh"
 [ -f "$RECIPE" ] || { echo "no recipe at $RECIPE" >&2; exit 2; }
+
+case "$REHEARSAL_ARCH" in
+	aarch64) REHEARSAL_ARCH_BITS=64; REHEARSAL_HOST_PLATFORM=aarch64-linux-android ;;
+	x86_64) REHEARSAL_ARCH_BITS=64; REHEARSAL_HOST_PLATFORM=x86_64-linux-android ;;
+	i686) REHEARSAL_ARCH_BITS=32; REHEARSAL_HOST_PLATFORM=i686-linux-android ;;
+	arm) REHEARSAL_ARCH_BITS=32; REHEARSAL_HOST_PLATFORM=armv7l-linux-androideabi ;;
+	*) echo "unsupported rehearsal architecture: $REHEARSAL_ARCH" >&2; exit 2 ;;
+esac
 
 CACHE_DIR="${REHEARSAL_CACHE:-$PREFIX/tmp/$PKG-rehearse-cache}"
 KEEP="${REHEARSAL_KEEP:-0}"
@@ -48,7 +57,7 @@ SHA256="$(recipe_var TERMUX_PKG_SHA256)"
 SRCURL="${SRCURL//\$\{TERMUX_PKG_VERSION\}/$VERSION}"
 TARBALL="$CACHE_DIR/$(basename "${SRCURL%%\?*}")"
 
-echo "== package=$PKG version=$VERSION"
+echo "== package=$PKG version=$VERSION arch=$REHEARSAL_ARCH"
 echo "== srcurl=$SRCURL"
 
 if [ ! -f "$TARBALL" ]; then
@@ -262,10 +271,10 @@ TERMUX_PREFIX="$PREFIX" \
 TERMUX_BASE_DIR="$PREFIX" \
 TERMUX_ANDROID_HOME="${TERMUX_ANDROID_HOME:-$HOME}" \
 TERMUX_APP_PACKAGE=com.termux \
-TERMUX_ARCH=aarch64 \
-TERMUX_ARCH_BITS=64 \
+TERMUX_ARCH="$REHEARSAL_ARCH" \
+TERMUX_ARCH_BITS="$REHEARSAL_ARCH_BITS" \
 TERMUX_API_LEVEL="${TERMUX_API_LEVEL:-35}" \
-TERMUX_HOST_PLATFORM="aarch64-linux-android" \
+TERMUX_HOST_PLATFORM="$REHEARSAL_HOST_PLATFORM" \
 TERMUX_ON_DEVICE_BUILD=true \
 TERMUX_DEBUG_BUILD=false \
 	bash -c '

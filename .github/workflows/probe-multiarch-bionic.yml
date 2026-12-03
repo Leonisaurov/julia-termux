@@ -127,9 +127,10 @@ jobs:
             *) echo "native=unavailable host=$(uname -m)" > "$status"; exit 0 ;;
           esac
           if [ ! -e /system ]; then sudo ln -s "$rootfs/system" /system; fi
-          export LD_LIBRARY_PATH="$prefix/lib"
-          if timeout --signal=TERM --kill-after=5s 30s "$prefix/bin/bash" --version > "$RUNNER_TEMP/native-bash.txt" 2>&1; then
-            actual_arch=$(timeout --signal=TERM --kill-after=5s 30s "$prefix/bin/dpkg" --print-architecture)
+          if LD_LIBRARY_PATH="$prefix/lib" timeout --signal=TERM --kill-after=5s 30s \
+            "$prefix/bin/bash" --version > "$RUNNER_TEMP/native-bash.txt" 2>&1; then
+            actual_arch=$(LD_LIBRARY_PATH="$prefix/lib" timeout --signal=TERM --kill-after=5s 30s \
+              "$prefix/bin/dpkg" --print-architecture)
             if [ "$actual_arch" = "$ARCH" ]; then
               sed -n '1p' "$RUNNER_TEMP/native-bash.txt"
               echo "native=pass host=$(uname -m) dpkg=$actual_arch" > "$status"

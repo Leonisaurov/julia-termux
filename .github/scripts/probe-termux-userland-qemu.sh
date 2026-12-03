@@ -63,11 +63,12 @@ done
 	exit 4
 }
 
-export LD_LIBRARY_PATH="$PREFIX/lib"
-timeout --signal=TERM --kill-after=5s 90s nice -n 19 \
-	"$QEMU" -L "$ROOTFS" "$PREFIX/bin/bash" --version | sed -n '1p'
-actual_arch=$(timeout --signal=TERM --kill-after=5s 90s nice -n 19 \
-	"$QEMU" -L "$ROOTFS" "$PREFIX/bin/dpkg" --print-architecture)
+run_qemu() {
+	LD_LIBRARY_PATH="$PREFIX/lib" timeout --signal=TERM --kill-after=5s 90s \
+		nice -n 19 "$QEMU" -L "$ROOTFS" "$@"
+}
+run_qemu "$PREFIX/bin/bash" --version | sed -n '1p'
+actual_arch=$(run_qemu "$PREFIX/bin/dpkg" --print-architecture)
 [[ "$actual_arch" == "$ARCH" ]] || {
 	echo "dpkg reports architecture '$actual_arch', expected '$ARCH'" >&2
 	exit 5
