@@ -23,10 +23,14 @@ La expansión r9 de 22 raíces pasó la aceptación funcional y cache-only en el
 run `46811238184`: BLAS, FFTW, oneTBB, JSON, tablas/CSV, estadísticas, unidades,
 grafos, interpolación y utilidades numéricas. El depot vacío reutilizó el
 sidecar con `--compiled-modules=strict --pkgimages=existing`. El bundle y sus
-checksums están en el artefacto de Actions. Aún no hay release r9: la integración
-local y `GITHUB_TOKEN` de Actions fueron rechazados al crear o subir los assets.
-El workflow permite publicar este mismo run con el secret `GH_RELEASE_TOKEN`
-(`Contents: write`), sin recompilarlo. Hasta entonces r8 sigue siendo la última
+checksums están en el artefacto de Actions. Aún no hay release r9. El intento
+`47042647114` reutilizó ese bundle, verificó sus checksums y recibió 403 al crear
+la release incluso usando explícitamente `${{ github.token }}`; el runner informó
+`Contents: write`. El job r7 exitoso `46739469834` usó `secrets.GITHUB_TOKEN` y
+también informó `Contents: write`. La integración conectada no puede leer ni
+cambiar el endpoint de permisos de Actions (403 `Resource not accessible by
+integration`), así que queda pendiente revisar esa política desde una sesión con
+acceso administrativo a Actions. No se creó el tag r9; r8 sigue siendo la última
 descarga publicada.
 
 La expansión pasó gate ARM64/Bionic, precompiló 70 dependencias en serie por
