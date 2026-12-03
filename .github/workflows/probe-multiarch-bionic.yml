@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           image_zip="$RUNNER_TEMP/$IMAGE"
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
-            "https://dl.google.com/android/repository/$IMAGE" -o "$image_zip"
+            "https://dl.google.com/android/repository/sys-img/android/$IMAGE" -o "$image_zip"
           actual_bytes=$(stat -c %s "$image_zip")
           actual_sha1=$(sha1sum "$image_zip" | awk '{print $1}')
           [[ "$actual_bytes" == "$IMAGE_BYTES" && "$actual_sha1" == "$IMAGE_SHA1" ]] || {
