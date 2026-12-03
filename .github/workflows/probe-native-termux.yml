@@ -366,8 +366,9 @@ jobs:
           }
           printf '%s\n' "$workdir_name" > "$RUNNER_TEMP/factory-emulator-workdir.txt"
           test -s "$work/factory-project/Manifest.toml"
-          find "$work/factory-depot/termux/cache" -type f -name '*.installed' \
-            -print -quit | grep -q . || { echo "factory cache marker missing" >&2; exit 1; }
+          cache_marker="$(find "$work/factory-depot/termux/cache" -type f \
+            -name '*.installed' -print -quit)"
+          [ -n "$cache_marker" ] || { echo "factory cache marker missing" >&2; exit 1; }
           archive="$RUNNER_TEMP/factory-emulator-depot.tar.gz"
           timeout --signal=TERM --kill-after=10s 300s \
             nice -n 19 tar --use-compress-program='gzip -1' \
