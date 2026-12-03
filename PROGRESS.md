@@ -1611,11 +1611,10 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   emulator still attempted HVF, exited before boot, and ADB reached the
   15-minute timeout. Do not repeat ARM64-on-macOS/TCG or extend that timeout;
   the hosted macOS VM does not support that route.
-- The final job now uses `ubuntu-24.04` with KVM and the API 35 `google_apis`
-  x86_64 image. The pinned ARM64 Termux APK and Julia `.deb` remain the exact
-  inputs; the device script requires `arm64-v8a` in the emulator's supported
-  ABI list and then runs the existing device and strict-cache acceptance
-  smokes. This follows the API 35 ARM ABI-translation route documented in
+- The final job now uses `ubuntu-24.04` with KVM and the API 35 x86_64 AVD.
+  Termux x86_64 runs natively in Android; PRoot/QEMU user-mode executes the
+  exact ARM64 Julia `.deb` in the pinned Bionic guest. This follows the API 35
+  ARM ABI-translation route documented in
   [android-emulator-runner issue #458](https://github.com/ReactiveCircus/android-emulator-runner/issues/458).
 - Resource caps: the x86_64 emulator gets two vCPUs, 3 GiB RAM, 512 MiB heap,
   an 8 GiB virtual disk, a 10-minute boot limit and a 60-minute job limit. The
@@ -1631,3 +1630,43 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   device was absent or only inaccessible. It now tries loading the KVM kernel
   module, sets the device mode directly, logs the node, and refuses TCG if KVM
   is still unavailable; the AVD also explicitly requires hardware acceleration.
+
+## 2026-12-03 — API 35 Android AVD validates the ARM64 factory cache
+
+- Full run [`47108083434`](https://github.com/Leonisaurov/julia-termux/actions/runs/47108083434)
+  passed all four jobs on commit `8a9dbdb`: QEMU Bionic probe, Termux Bionic
+  rootfs/toolchain probe, ARM64 Julia package tests and strict factory-cache
+  acceptance, then the Android emulator smoke. This is the first successful
+  Android AVD run of the actual ARM64 Julia acceptance, not just an ELF/rootfs
+  probe.
+- The final job used `ReactiveCircus/android-emulator-runner` on an x86_64
+  GitHub runner with KVM and Android API 35. Termux x86_64 ran natively in the
+  AVD. It installed the pinned x86_64 Termux APK, extracted its exact bootstrap
+  as the app UID, and installed an offline bundle of 46 prebuilt Termux `.deb`
+  packages (20.5 MiB), each SHA-256 checked against the x86_64 `Packages`
+  index. The bundle includes PRoot, `qemu-user-aarch64`, and util-linux for
+  `tcr`; emulator DNS/mirror access is not needed.
+- The AVD then used PRoot and QEMU user-mode to run the exact published Julia
+  1.12.6 aarch64 `.deb` in the pinned Bionic ARM64 guest. The already validated
+  Julia factory depot was transferred unchanged from the ARM64 smoke job; no
+  Julia, LLVM, or Julia package build ran in the emulator. `tcr` limited the
+  guest to one job, nice 19, a 1536 MiB RSS ceiling, a 512 MiB RAM reserve, and
+  bounded command timeouts. AVD limits remain two vCPUs, 3 GiB RAM, 512 MiB
+  heap, 8 GiB disk, a 10-minute boot limit, and a 60-minute job limit. The
+  workflow still schedules this job last, after the QEMU/rootfs/package gates.
+- The log confirms Julia 1.12.6, 22 pinned factory roots and acceptance passes
+  for JSON/StaticArrays/StatsBase/Unitful/DataFrames/Roots, FiniteDiff/QuadGK,
+  CSV/Tables/CategoricalArrays/PrettyTables, Graphs/Distances/Interpolations/
+  BenchmarkTools, Termux BLAS, FFTW Float64/Float32/real/2D/plans, and the
+  oneTBB scalable allocator. It ends with `ANDROID EMULATOR ARM64 FACTORY
+  SMOKE: PASS` and `PASS: no package images were compiled in the empty depot`
+  under `--compiled-modules=strict --pkgimages=existing`.
+- The preceding attempts exposed and fixed the emulator-only setup issues:
+  `47097432490` found unavailable Termux mirrors, so tools are now host-downloaded
+  with index hashes and installed offline; `47100045434` found that the app
+  cannot create staging subdirectories in `/data/local/tmp`, so extraction
+  moved under Termux `$HOME`; `47103622726` stopped at the OpenSSL conffile
+  prompt, so dpkg now preserves the bootstrap conffile noninteractively. The
+  successful run also exposed and fixed host absolute paths passed to PRoot;
+  guest commands, `JULIA_DEPOT_PATH`, and project paths now use the canonical
+  `/data/data/com.termux/files/usr` paths inside the ARM64 root.
