@@ -1,15 +1,48 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-10-09 ~10:30 UTC
+> Última actualización: 2026-12-03 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
 > qué y qué gate local cerró ese fallo. Las decisiones de diseño viven en
-> `ARCHITECTURE.md`, pero ese archivo y `AGENTS.md`/`README.md` siguen
-> describiendo la arquitectura abandonada (ver Pendientes §3).
+> `ARCHITECTURE.md`, las reglas operativas en `AGENTS.md` y el uso práctico en
+> `README.md`. Si discrepan, este registro es la fuente para el estado medido.
 
 ---
 
-## Resumen
+## Resumen actual
+
+Port de **Julia v1.12.6** a Termux/Android aarch64. La publicación estable
+`julia-latest` no se ha movido. La candidata Bionic más reciente es la
+prerelease [r9](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9),
+creada desde el artefacto validado del run
+[`46811238184`](https://github.com/Leonisaurov/julia-termux/actions/runs/46811238184)
+y fijada al commit original `42b80ebec1a86f15bf553dde1fafe90405f250c4`.
+
+La expansión r9 contiene 22 raíces de fábrica y pasó aceptación funcional en
+CI ARM64/Bionic, incluida la carga desde un depot limpio con
+`--compiled-modules=strict --pkgimages=existing`. El usuario también reportó
+`FACTORY LIBRARIES: PASS` en Termux y confirmó que no se generaron imágenes
+compiladas en el depot nuevo. El runtime Julia/LLVM se reutilizó; no se
+recompiló para esta expansión.
+
+El primer intento de publicar r9 desde una rama chocó con HTTP 403; la
+credencial GitHub disponible podía crear el borrador, pero la subida directa de
+assets devolvió 401. Se resolvió integrando el publicador en `main`: el run
+[`47047290180`](https://github.com/Leonisaurov/julia-termux/actions/runs/47047290180)
+publicó r9 con el `GITHUB_TOKEN` nativo, descargó los siete assets y verificó
+sus checksums. El tag apunta al SHA de la compilación y `julia-latest` quedó
+intacto. El PR #1 añadió la publicación manual desde `main`; el PR #2 añadió el
+disparador automático desde `workflow_run` cuando la expansión se despacha con
+`publish=true`. Ambas rutas conservan validación del run, artefacto, SHA y
+checksums, y publican solo prereleases.
+
+**Pendiente para declarar estable la plataforma Bionic:** correr en Android la
+batería amplia de `scripts/device-smoke.sh`, validar los otros 37 overrides y
+consumidores y ampliar gradualmente el conjunto de paquetes. CI usa un rootfs
+Bionic ARM64 sobre runner ARM64; no sustituye esas pruebas del kernel y el
+dispositivo Android. La r9 es una candidata, no reemplaza el paquete estable.
+
+## Resumen histórico (2026-10-09)
 
 Port de **Julia v1.12.6** a Termux/Android aarch64 mediante el build system de
 `termux-packages`, construido en **CI** y validado **en el dispositivo**.
@@ -1172,3 +1205,29 @@ tocó `packages/julia` ni `scripts/`: son del entorno del runner.
   (reintentar la entrada glibc del mismo arch/os **sólo si ese hash está overridden**) y un rebuild.
   Diagnóstico completo en `../Yggdrasil-termux/docs/13` §13.9.
 - `julia-latest` y el dispositivo siguen con el paquete que funciona (glibc, 37/37, consumidores).
+
+## 2026-12-03 — Candidata de fábrica r9 publicada desde `main`
+
+- Se reutilizó el artefacto `julia-termux-factory-r9` de la expansión exitosa
+  [`46811238184`](https://github.com/Leonisaurov/julia-termux/actions/runs/46811238184),
+  compilada desde `42b80ebec1a86f15bf553dde1fafe90405f250c4`. No se recompilaron
+  Julia ni LLVM.
+- La release
+  [`julia-bionic-factory-preview-20261202-r9`](https://github.com/Leonisaurov/julia-termux/releases/tag/julia-bionic-factory-preview-20261202-r9)
+  es prerelease y mantiene ese SHA. El publisher desde `main` terminó con
+  éxito en [`47047290180`](https://github.com/Leonisaurov/julia-termux/actions/runs/47047290180);
+  volvió a descargar los siete assets y verificó sus checksums. Los siete
+  enlaces públicos respondieron HTTP 200.
+- La integración GitHub permitió crear un borrador, pero la subida de archivos
+  con esa credencial respondió 401; las publicaciones iniciadas desde la rama
+  respondieron 403. El workflow de `main`, con `GITHUB_TOKEN` nativo y permiso
+  `contents: write`, pudo publicar y verificar la release. No se cambiaron
+  secrets ni permisos del repositorio.
+- El PR #1 agregó recuperación manual desde `main`; el PR #2 agregó la ruta
+  automática `workflow_run` para expansiones despachadas con `publish=true`.
+  El lint del publicador pasó en el PR #2. No se inició otra expansión para
+  probarla porque ya habría recompilado el stack de paquetes sin necesidad.
+- La release estable `julia-latest` no se movió. Antes de promover Bionic falta
+  ejecutar la batería amplia del dispositivo Android; la candidata y sus
+  pruebas de rootfs no certifican por sí solas todos los overrides y
+  consumidores en un teléfono.
