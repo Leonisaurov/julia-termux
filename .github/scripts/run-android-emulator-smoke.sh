@@ -31,11 +31,13 @@ done
 [[ "$booted" == 1 ]] || { echo "Android emulator did not finish booting" >&2; exit 3; }
 
 abi="$(adb -s "$ANDROID_SERIAL" shell getprop ro.product.cpu.abi | tr -d '\r')"
-[[ "$abi" == arm64-v8a ]] || {
-	echo "expected an ARM64 Android emulator, got $abi" >&2
+abilist="$(adb -s "$ANDROID_SERIAL" shell getprop ro.product.cpu.abilist | tr -d '\r')"
+[[ ",$abilist," == *",arm64-v8a,"* ]] || {
+	echo "Android emulator has no ARM64 ABI translation (primary=$abi, supported=$abilist)" >&2
 	exit 3
 }
-echo "Android emulator ABI: $abi"
+echo "Android emulator primary ABI: $abi"
+echo "Android emulator supported ABIs: $abilist"
 
 adb -s "$ANDROID_SERIAL" install -r "$TERMUX_APK"
 if ! adb -s "$ANDROID_SERIAL" shell run-as com.termux id -u; then

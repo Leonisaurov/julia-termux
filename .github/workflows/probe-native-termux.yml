@@ -1,7 +1,8 @@
 name: probe-native-termux
 
 # Final device-validation order: QEMU execution probe -> native Bionic rootfs
-# toolchain probe -> full Julia/package smoke -> Android ARM64 emulator smoke.
+# toolchain probe -> full Julia/package smoke -> Android API 35 emulator with
+# ARM ABI translation.
 # The emulator is deliberately the last job and waits for every earlier gate.
 # Nothing rebuilds Julia.
 on:
@@ -359,21 +360,25 @@ jobs:
           retention-days: 1
 
   android-emulator:
-    name: Final Android ARM64 emulator smoke
+    name: Final Android API 35 ARM64 package smoke
     needs: [qemu, smoke]
     if: ${{ inputs.build_run_id == '' }}
-    runs-on: macos-15
-    timeout-minutes: 120
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verify native ARM64 macOS host
+      - name: Enable bounded Android emulator acceleration
         shell: bash
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
 
       - name: Download and verify the pinned Termux debug APK
         shell: bash
@@ -385,7 +390,7 @@ jobs:
           apk="$RUNNER_TEMP/termux-app-arm64-debug.apk"
           url="https://github.com/termux/termux-app/releases/download/$APK_VERSION/termux-app_${APK_VERSION}%2Bgithub-debug_arm64-v8a.apk"
           curl --fail --silent --show-error --location --retry 3 "$url" -o "$apk"
-          actual="$(shasum -a 256 "$apk" | awk '{print $1}')"
+          actual="$(sha256sum "$apk" | awk '{print $1}')"
           [[ "$actual" == "$APK_SHA256" ]] || {
             echo "Termux APK SHA-256 mismatch" >&2
             exit 1
@@ -420,7 +425,7 @@ jobs:
             echo "release checksum file has no Julia .deb entry" >&2
             exit 3
           }
-          actual="$(shasum -a 256 "$deb" | awk '{print $1}')"
+          actual="$(sha256sum "$deb" | awk '{print $1}')"
           [[ "$actual" == "$expected" ]] || {
             echo "Julia .deb SHA-256 mismatch" >&2
             exit 1
@@ -428,22 +433,21 @@ jobs:
 
       - name: Run the final Android emulator smoke
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
-        env:
-          # GitHub-hosted macOS VMs do not expose Hypervisor.Framework to the
-          # nested Android VM. Android requires this opt-in for QEMU TCG.
-          ANDROID_I_WANT_MY_TCG: yes
         with:
-          api-level: "30"
-          target: default
-          arch: arm64-v8a
+          # API 35 Google APIs images provide Native Bridge so ARM64-only APKs
+          # can run on the KVM-accelerated x86_64 guest used by hosted Linux.
+          api-level: "35"
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
           emulator-port: 5554
           cores: 2
           ram-size: 3072M
           heap-size: 512M
           disk-size: 8G
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 600
           disable-animations: true
-          emulator-options: -accel off -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/run-android-emulator-smoke.sh "$RUNNER_TEMP/termux-app-arm64-debug.apk" "$RUNNER_TEMP/julia_1.12.6_aarch64.deb"
 
       - name: Upload emulator logcat

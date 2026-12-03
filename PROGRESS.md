@@ -1599,6 +1599,28 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   HV_UNSUPPORTED`: las VMs macOS de GitHub no exponen Hypervisor.Framework al
   Android guest. El proceso terminó y `adb` esperó hasta el timeout de 15 min.
   La API oficial de Android ofrece TCG (`-accel off`) para este caso, aunque es
-  software lento y requiere `ANDROID_I_WANT_MY_TCG=yes`. La siguiente prueba
-  usará ese modo con dos núcleos, 3 GiB y el mismo timeout máximo; si no inicia
-  dentro del límite, se detendrá sin ampliar el gasto de CPU.
+  software lento y requiere `ANDROID_I_WANT_MY_TCG=yes`. El sexto dispatch
+  probó ese modo con dos núcleos, 3 GiB y el mismo timeout; tampoco inició.
+  Véase la actualización fechada más abajo.
+
+## 2026-12-03 — Hosted ARM64 AVD limitation and API 35 fallback
+
+- The sixth dispatch (`47070149422`) repeated the earlier passing QEMU, Bionic
+  rootfs, Julia smoke and factory-cache gates. It set
+  `ANDROID_I_WANT_MY_TCG=yes` and passed `-accel off` to the AVD, but the
+  emulator still attempted HVF, exited before boot, and ADB reached the
+  15-minute timeout. Do not repeat ARM64-on-macOS/TCG or extend that timeout;
+  the hosted macOS VM does not support that route.
+- The final job now uses `ubuntu-24.04` with KVM and the API 35 `google_apis`
+  x86_64 image. The pinned ARM64 Termux APK and Julia `.deb` remain the exact
+  inputs; the device script requires `arm64-v8a` in the emulator's supported
+  ABI list and then runs the existing device and strict-cache acceptance
+  smokes. This follows the API 35 ARM ABI-translation route documented in
+  [android-emulator-runner issue #458](https://github.com/ReactiveCircus/android-emulator-runner/issues/458).
+- Resource caps: the x86_64 emulator gets two vCPUs, 3 GiB RAM, 512 MiB heap,
+  an 8 GiB virtual disk, a 10-minute boot limit and a 60-minute job limit. The
+  preceding QEMU probe remains capped at 120 seconds and `nice 19`; Julia stays
+  under `tcr` (one job, 2560 MiB RSS, 512 MiB reserve). The workflow is manual,
+  and the AVD remains the last dependent job. The API 35 execution is not yet
+  validated; it must complete the actual ARM64 Julia tests before this can be
+  called an Android pass.
