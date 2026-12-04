@@ -30,7 +30,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$WORK/debs"
 python3 "$ROOT/.github/scripts/termux-closure-resolver.py" \
-	--no-default-roots --with-sha256 "$INDEX" bash dpkg \
+	--no-default-roots --with-sha256 "$INDEX" bash dpkg perl \
 	> "$WORK/packages.tsv" 2> "$WORK/resolver.log"
 cat "$WORK/resolver.log"
 
@@ -62,6 +62,11 @@ done
 	echo "Termux bash/dpkg did not materialise for $ARCH" >&2
 	exit 4
 }
+TZDATA="$ROOTFS/system/usr/share/zoneinfo/tzdata"
+[[ -s "$TZDATA" ]] || {
+	echo "Android Bionic timezone database is missing: $TZDATA" >&2
+	exit 4
+}
 
 run_qemu() {
 	LD_LIBRARY_PATH="$PREFIX/lib" timeout --signal=TERM --kill-after=5s 90s \
@@ -74,6 +79,13 @@ actual_arch=$(run_qemu "$PREFIX/bin/dpkg" --print-architecture)
 	exit 5
 }
 echo "PASS  Termux $ARCH bash + dpkg under $QEMU"
+zone=$(ANDROID_ROOT="$ROOTFS/system" TZ=Etc/UTC run_qemu \
+	"$PREFIX/bin/perl" -MPOSIX -e 'print POSIX::strftime("%Z\n", localtime(0))')
+[[ "$zone" == UTC ]] || {
+	printf 'Bionic timezone smoke returned %q; expected UTC\n' "$zone" >&2
+	exit 5
+}
+echo "PASS  Termux $ARCH Bionic timezone lookup uses $TZDATA"
 
 mkdir -p "$(dirname "$ROOTFS_ARCHIVE")"
 tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \

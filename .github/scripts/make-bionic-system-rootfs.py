@@ -2,8 +2,8 @@
 """Extract the minimal Android system runtime used by Termux Bionic binaries.
 
 The Android SDK system image is read directly; this does not boot an emulator.
-The output archive contains only the linker and Bionic libraries needed to run
-Termux packages under QEMU user mode or on a matching Linux kernel.
+The output archive contains the linker, Bionic libraries, and Android's timezone
+database needed to run Termux packages under QEMU user mode or a matching kernel.
 """
 
 from __future__ import annotations
@@ -303,7 +303,7 @@ def main() -> int:
         return 2
 
     linker, library_directory = ARCH_LAYOUT[arch]
-    image_paths = [f"system/{linker}"] + [
+    image_paths = [f"system/{linker}", "system/usr/share/zoneinfo/tzdata"] + [
         f"system/{library_directory}/{name}"
         for name in ("libc.so", "libdl.so", "libm.so", "liblog.so", "libc++.so")
     ]
