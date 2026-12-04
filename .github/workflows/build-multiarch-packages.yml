@@ -4,10 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       rootfs_run_id:
-        description: Reuse a successful four-ABI preflight run, or leave blank to run it now
+        description: Reuse a preflight run that uploaded this ABI's rootfs, or leave blank to run it now
         type: string
         required: false
         default: ''
+      architecture:
+        description: Build every ABI, or select one ABI
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - aarch64
+          - arm
+          - i686
+          - x86_64
       gate_only:
         description: Run all four no-compile gates without building executable packages
         type: boolean
@@ -24,20 +35,22 @@ permissions:
   actions: read
 
 concurrency:
-  group: julia-multiarch-packages-${{ github.ref }}
+  group: julia-multiarch-packages-${{ github.ref }}-${{ inputs.architecture || 'all' }}
   cancel-in-progress: false
 
 jobs:
   bionic-preflight:
     if: ${{ inputs.rootfs_run_id == '' }}
     uses: ./.github/workflows/probe-multiarch-bionic.yml
+    with:
+      architecture: ${{ inputs.architecture }}
     permissions:
       contents: read
 
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
-    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
+    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') && (inputs.architecture == 'all' || inputs.architecture == matrix.arch) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
@@ -549,7 +562,7 @@ jobs:
   android-emulator:
     name: Final native Android x86_64 package smoke
     needs: build
-    if: ${{ needs.build.result == 'success' && !inputs.gate_only }}
+    if: ${{ needs.build.result == 'success' && !inputs.gate_only && (inputs.architecture == 'all' || inputs.architecture == 'x86_64') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

@@ -1,26 +1,44 @@
 name: Probe Termux Bionic userspaces with QEMU
 
 on:
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      architecture:
+        description: Probe every ABI, or one selected ABI
+        type: string
+        required: false
+        default: all
+  workflow_dispatch:
+    inputs:
+      architecture:
+        description: Probe every ABI, or one selected ABI
+        type: choice
+        required: true
+        default: all
+        options:
+          - all
+          - aarch64
+          - arm
+          - i686
+          - x86_64
   push:
     branches: [codex/bionic-artifacts-20261130]
     paths:
       - '.github/scripts/make-bionic-system-rootfs.py'
       - '.github/scripts/probe-termux-userland-qemu.sh'
       - '.github/scripts/termux-closure-resolver.py'
-      - '.github/workflows/probe-multiarch-bionic.yml'
-  workflow_dispatch: {}
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.architecture || 'all' }}
   cancel-in-progress: false
 
 jobs:
   bionic-userland-qemu:
     name: Termux ${{ matrix.arch }} Bionic userland
+    if: ${{ inputs.architecture == '' || inputs.architecture == 'all' || inputs.architecture == matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
