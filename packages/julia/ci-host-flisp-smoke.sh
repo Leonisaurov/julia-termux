@@ -18,12 +18,12 @@ tar -xzf "$archive" -C "$work"
 source_dir="$work/julia-${TERMUX_PKG_VERSION}"
 bash "$repo_root/packages/julia/ci-host-flisp-config.sh" "$source_dir"
 
-build_root="$work/build"
-make -C "$source_dir/src/support" -j2 O="$build_root" \
-	"$build_root/src/support/host/Makefile"
-make -C "$source_dir/src/flisp" -j2 O="$build_root" \
-	"$build_root/src/flisp/host/flisp"
-flisp="$build_root/src/flisp/host/flisp"
+# Julia's build is in-tree. Use the extracted source as O= so nested make keeps
+# absolute paths rooted in that same tree and resolves src/support as it does
+# in the package build. All generated files stay in this temporary source.
+make -C "$source_dir/src/flisp" -j2 O="$source_dir" \
+	"$source_dir/src/flisp/host/flisp"
+flisp="$source_dir/src/flisp/host/flisp"
 test -x "$flisp"
 
 boot="$work/julia_flisp.boot"
