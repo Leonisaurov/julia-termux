@@ -42,8 +42,8 @@ jobs:
     timeout-minutes: 360
     strategy:
       # Build each ABI on its own hosted runner so slow 32-bit builds do not
-      # block the other architectures. Each runner still builds with -j1 and
-      # the Android emulator still requires every package job to succeed.
+      # block the other architectures. Cold builds use all runner CPUs when
+      # zram is active; the emulator still requires every package job to succeed.
       fail-fast: false
       max-parallel: 4
       matrix:
@@ -308,7 +308,8 @@ jobs:
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
 
       # Follow Termux's package CI: compressed swap adds memory headroom for
-      # LLVM. It does not add CPU, so keep the per-runner build bounded at -j1.
+      # LLVM's parallel build. If zram cannot be enabled, the build step falls
+      # back to -j1 to avoid exhausting runner memory.
       - name: Add optional compressed swap for a cold build
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         uses: ./.github/actions/zram
@@ -336,11 +337,19 @@ jobs:
           dpkg-deb -b "$work" "$deb"
           cp -a "$payload/." "$PREFIX/"
 
-      - name: Build the Julia package with one compile job
+      - name: Build the Julia package using runner CPUs
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         shell: bash
         run: |
           set -uo pipefail
+          runner_cpus=$(nproc)
+          build_jobs=$runner_cpus
+          if ! awk 'NR > 1 && $1 ~ /^\/dev\/zram[0-9]+$/ { found=1 } END { exit !found }' /proc/swaps; then
+            build_jobs=1
+            echo "ZRAM is unavailable; limiting this runner to -j1 for memory safety"
+          fi
+          export TERMUX_BUILD_JOBS="$build_jobs"
+          echo "Using $TERMUX_BUILD_JOBS compile jobs on a $runner_cpus-vCPU runner"
           . "$TERMUX_BUILDER_ENV"
           case "$ARCH" in
             arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
@@ -352,11 +361,11 @@ jobs:
             '#!/data/data/com.termux/files/usr/bin/bash' \
             'set -uo pipefail' \
             'cd "$RUNNER_TEMP/tp" || exit 1' \
-            './build-package.sh -s --format debian -j 1 -o "$GITHUB_WORKSPACE/output" "$PKG"' \
+            './build-package.sh -s --format debian -j "$TERMUX_BUILD_JOBS" -o "$GITHUB_WORKSPACE/output" "$PKG"' \
             > "$RUNNER_TEMP/run-build.sh"
           chmod 755 "$RUNNER_TEMP/run-build.sh"
           rc=0
-          timeout --signal=TERM --kill-after=30s 18000s nice -n 19 \
+          timeout --signal=TERM --kill-after=30s 18000s \
             "$RUNNER_TEMP/run-build.sh" 2>&1 | tee "$RUNNER_TEMP/build.log" || rc=${PIPESTATUS[0]}
           echo "Termux build exit code: $rc"
           ls -lh "$GITHUB_WORKSPACE/output"
