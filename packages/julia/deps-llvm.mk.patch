@@ -12,3 +12,16 @@
  LLVM_CMAKE += -DLLVM_ENABLE_ZSTD=OFF
  ifeq ($(USE_POLLY_ACC),1)
  LLVM_CMAKE += -DPOLLY_ENABLE_GPGPU_CODEGEN=ON
+@@ -241,3 +241,12 @@
++# Bionic uses emulated TLS below Android API 29. llvm-rtdyld's x86_64 TLS
++# test helper uses ELF-specific inline assembly and cannot link in that mode.
++TERMUX_LLVM_RTDYLD_PATCH := $(SRCDIR)/patches/termux-llvm-rtdyld-android-tls.patch
++$(SRCCACHE)/$(LLVM_SRC_DIR)/termux-llvm-rtdyld-android-tls.patch-applied: $(SRCCACHE)/$(LLVM_SRC_DIR)/source-extracted | $(TERMUX_LLVM_RTDYLD_PATCH) $(LLVM_PATCH_PREV)
++	cd $(SRCCACHE)/$(LLVM_SRC_DIR) && patch -p1 -f < $(TERMUX_LLVM_RTDYLD_PATCH)
++	echo 1 > $@
++$(LLVM_BUILDDIR_withtype)/build-compiled: $(SRCCACHE)/$(LLVM_SRC_DIR)/termux-llvm-rtdyld-android-tls.patch-applied
++LLVM_PATCH_PREV := $(SRCCACHE)/$(LLVM_SRC_DIR)/termux-llvm-rtdyld-android-tls.patch-applied
++
+ ifeq ($(USE_SYSTEM_ZLIB), 0)
+ $(LLVM_BUILDDIR_withtype)/build-configured: | $(build_prefix)/manifest/zlib
+ endif
