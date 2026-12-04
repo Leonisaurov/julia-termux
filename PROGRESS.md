@@ -9,6 +9,33 @@
 
 ---
 
+## 2026-12-04 — checkpoint para los builds multi-ABI
+
+Los builds de `i686` (`47343642377`) y ARMv7 (`47343999332`) pasaron sus
+preflights Bionic/QEMU, pero agotaron el límite interno de 5 h 40 min con exit
+code 124. No se produjo ni se subió un `.deb`; ambos empezaron desde cero y el
+runner descartó sus árboles de compilación al terminar.
+
+El workflow multi-ABI ahora reserva 30 minutos para guardar el árbol de Julia
+si vuelve a alcanzar el timeout. La caché es independiente por ABI y está ligada
+al rootfs, receta/parches, helpers del builder, commit de `termux-packages` y
+hash del índice de paquetes Termux. Un marcador dentro del árbol exige que el
+checkpoint corresponda a esa misma huella. En el siguiente despacho, el flujo
+usa `build-package.sh -c` para continuar `make`; el prefijo de dependencias se
+materializa de nuevo, se vuelve a ejecutar `make install` y solo se conserva un
+paquete después de las verificaciones ELF y BLAS existentes. Una caché inválida
+se descarta y comienza un build limpio.
+
+Validación local de esta modificación: `scripts/lint-workflows.sh` y
+`scripts/check-architecture-config.sh` pasaron; el análisis YAML y `bash -n`
+incluidos en el lint también pasaron. No pude ejecutar `scripts/rehearse-recipe.sh`
+ni ShellCheck: el overlay compartido estaba al 100% y tenía 9 MB libres, y
+ShellCheck no está instalado. La estrategia de reanudación aún necesita una
+ejecución de CI que expire, guarde el checkpoint y lo restaure en un segundo
+despacho antes de considerarse demostrada.
+
+---
+
 ## 2026-12-03 — preflight de las cuatro arquitecturas Termux
 
 El paquete publicado y las pruebas completas siguen siendo **aarch64**. Se

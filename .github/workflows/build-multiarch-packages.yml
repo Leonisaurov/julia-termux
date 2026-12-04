@@ -347,6 +347,21 @@ jobs:
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
 
+      # Keep an in-progress Julia source/build tree separate from the successful
+      # .deb cache below. Julia builds LLVM in source and the 32-bit QEMU jobs can
+      # outlive one hosted-runner window; a matching tree can continue with the
+      # supported termux-packages `-c` mode. Skip this large restore if a verified
+      # package already exists.
+      - name: Restore an ABI-matched in-progress Julia build
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        id: build-state
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.termux-build/julia/src
+          key: julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-
+
       - name: Verify host Flisp boot generation before the LLVM build
         if: ${{ matrix.arch == 'x86_64' && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         shell: bash
@@ -382,11 +397,26 @@ jobs:
           dpkg-deb -b "$work" "$deb"
           cp -a "$payload/." "$PREFIX/"
 
-      - name: Build the Julia package using runner CPUs
+      - name: Build or resume the Julia package using runner CPUs
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        id: build
         shell: bash
         run: |
           set -uo pipefail
+          build_fingerprint='${{ matrix.arch }}:${{ steps.rootfs.outputs.sha256 }}:${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}:${{ steps.tp.outputs.sha }}:${{ steps.tp.outputs.repo_stamp }}'
+          resume_marker="$HOME/.termux-build/julia/src/.julia-termux-ci-resume"
+          resume_build=false
+          if [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' && -s "$resume_marker" ]] && \
+             [[ "$(cat "$resume_marker")" == "$build_fingerprint" ]]; then
+            resume_build=true
+            echo "Matching checkpoint restored; termux-packages will continue with -c"
+          else
+            if [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' ]]; then
+              echo "Restored checkpoint has no matching completion marker; discard it and build cleanly"
+              rm -rf "$HOME/.termux-build/julia/src"
+            fi
+            echo "Starting a clean package build"
+          fi
           runner_cpus=$(nproc)
           build_jobs=$runner_cpus
           if ! awk 'NR > 1 && $1 ~ /^\/dev\/zram[0-9]+$/ { found=1 } END { exit !found }' /proc/swaps; then
@@ -403,21 +433,40 @@ jobs:
           esac
           cd "$RUNNER_TEMP/tp"
           mkdir -p "$GITHUB_WORKSPACE/output"
+          continue_option=
+          if [[ "$resume_build" == true ]]; then continue_option=-c; fi
+          echo "resumed=$resume_build" >> "$GITHUB_OUTPUT"
+          echo "TERMUX_JULIA_BUILD_RESUMED=$resume_build" >> "$GITHUB_ENV"
           printf '%s\n' \
             '#!/data/data/com.termux/files/usr/bin/bash' \
             'set -uo pipefail' \
             'cd "$RUNNER_TEMP/tp" || exit 1' \
-            './build-package.sh -s --format debian -j "$TERMUX_BUILD_JOBS" -o "$GITHUB_WORKSPACE/output" "$PKG"' \
+            "./build-package.sh $continue_option -s --format debian -j \"\$TERMUX_BUILD_JOBS\" -o \"\$GITHUB_WORKSPACE/output\" \"\$PKG\"" \
             > "$RUNNER_TEMP/run-build.sh"
           chmod 755 "$RUNNER_TEMP/run-build.sh"
           rc=0
           # Leave most of the six-hour GitHub job for the slow 32-bit builds,
           # while retaining a buffer for package verification and uploads.
-          timeout --signal=TERM --kill-after=30s 20400s \
+          # Reserve 30 minutes of the six-hour job for checkpoint compression
+          # and upload after the timed build exits.
+          timeout --signal=TERM --kill-after=30s 19800s \
             "$RUNNER_TEMP/run-build.sh" 2>&1 | tee "$RUNNER_TEMP/build.log" || rc=${PIPESTATUS[0]}
           echo "Termux build exit code: $rc"
+          echo "exit_code=$rc" >> "$GITHUB_OUTPUT"
+          if [[ "$rc" == 124 && -d "$HOME/.termux-build/julia/src" ]]; then
+            printf '%s\n' "$build_fingerprint" > "$resume_marker"
+            echo "Saved resumable build fingerprint; source/build tree size: $(du -sh "$HOME/.termux-build/julia/src" | awk '{print $1}')"
+          fi
           ls -lh "$GITHUB_WORKSPACE/output"
           exit "$rc"
+
+      - name: Save the timed-out Julia build checkpoint
+        if: ${{ always() && steps.build.outputs.exit_code == '124' && !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ~/.termux-build/julia/src
+          key: julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify the executable package and run Julia plus BLAS
         if: ${{ !inputs.gate_only }}

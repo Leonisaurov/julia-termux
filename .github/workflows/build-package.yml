@@ -217,15 +217,13 @@ jobs:
           repo_stamp=$(sha256sum "$RUNNER_TEMP/Packages" | cut -c 1-16)
           echo "repo_stamp=$repo_stamp" >> "$GITHUB_OUTPUT"
 
-      # Cache contract: what is cached is the *artifact*, keyed by everything that
-      # feeds into it (termux-packages commit, repository state, recipe + patches).
-      # The build tree itself is deliberately not cached: termux-packages deletes
-      # $TERMUX_PKG_SRCDIR at the start of every build (scripts/build/
-      # termux_step_setup_build_folders.sh:20, reached from termux_step_start_build
-      # because only -c skips it), and with -c the packaging would then sweep only
-      # the files newer than its fresh timestamp file.  A rebuilt artifact is the
-      # honest result; the artifact cache is what makes a repeat of an unchanged
-      # recipe free.
+      # Cache contract for this single-ABI workflow: what is cached is the
+      # *artifact*, keyed by everything that feeds into it (termux-packages
+      # commit, repository state, recipe + patches). The build tree is not
+      # cached here. The experimental multi-ABI workflow has a separate guarded
+      # timeout checkpoint: it restores only Julia's source/build tree, starts
+      # with a fresh prefix, uses termux-packages `-c`, and reinstalls and verifies
+      # the package before accepting its output.
       #
       # The recipe hash is the FIRST key component so `restore-keys` can reuse the
       # last artifact built from the same recipe when only scripts/**, .github/**,

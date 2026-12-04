@@ -14,6 +14,11 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
 - El workflow experimental por ABI puede usar Perl/Flisp del host Ubuntu como
   generadores cuando el runner no puede ejecutar sus equivalentes Bionic. Eso
   no habilita cross-compilar Julia o LLVM ni cambia el ABI Bionic del paquete.
+- El workflow multi-ABI guarda un checkpoint solo cuando un build expira por
+  timeout. Reutiliza exclusivamente el árbol `src` si coincide la huella de ABI,
+  rootfs, receta, helpers, commit de termux-packages e índice Termux; continúa
+  con `build-package.sh -c` sobre un prefijo recién materializado. No declares
+  esa reanudación validada hasta ver guardar/restaurar el checkpoint en Actions.
 - El runner ARM64 de CI valida ELF, linker y ABI Bionic sobre kernel Linux. No
   equivale a una prueba de Android físico ni de su kernel.
 - Conserva las diferencias entre la release estable y la candidata Bionic.
