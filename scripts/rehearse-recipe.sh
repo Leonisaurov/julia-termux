@@ -552,6 +552,39 @@ for mk in "$SRCDIR"/deps/*.mk; do
 	done
 done
 
+# This LLVM patch changes a single test-tool source file. Fetch just that pinned
+# file for the rehearsal instead of downloading LLVM's full source archive in
+# every architecture job; the build itself applies the same patch through the
+# LLVM_PROJ_PATCH rule above.
+echo
+echo "===== LLVM rtdyld patch application ====="
+llvm_patch_fail=0
+llvm_patch="$REPO_ROOT/packages/$PKG/patches/deps/termux-llvm-rtdyld-android-tls.patch"
+if [ ! -f "$llvm_patch" ]; then
+	echo "SKIP  no pinned LLVM rtdyld patch for $PKG"
+else
+	llvm_ref="$(awk -F= '/^LLVM_SHA1[[:space:]]*=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$SRCDIR/deps/llvm.version")"
+	llvm_remote="$(sed -n 's/^LLVM_GIT_URL.*=//p' "$SRCDIR/deps/llvm.mk" | head -1 | sed 's#https://github.com/#https://raw.githubusercontent.com/#; s#\.git$##')"
+	llvm_patch_work="$WORK/llvm-rtdyld-patch"
+	llvm_patch_source="$llvm_patch_work/llvm/tools/llvm-rtdyld/llvm-rtdyld.cpp"
+	if [ -z "$llvm_ref" ] || [ -z "$llvm_remote" ]; then
+		echo "FAIL  cannot resolve the pinned LLVM rtdyld source"
+		llvm_patch_fail=1
+	else
+		mkdir -p "$(dirname "$llvm_patch_source")"
+		if curl --fail --silent --show-error --location --retry 3 \
+			"$llvm_remote/$llvm_ref/llvm/tools/llvm-rtdyld/llvm-rtdyld.cpp" \
+			-o "$llvm_patch_source" && \
+			patch -d "$llvm_patch_work" -p1 -f --dry-run < "$llvm_patch" > "$WORK/llvm-rtdyld-patch.log" 2>&1; then
+			printf 'APPLY %-40s against LLVM %s\n' "$(basename "$llvm_patch")" "$llvm_ref"
+		else
+			printf 'FAIL  %-40s does not apply to LLVM %s\n' "$(basename "$llvm_patch")" "$llvm_ref"
+			[ ! -f "$WORK/llvm-rtdyld-patch.log" ] || sed -n '1,8p' "$WORK/llvm-rtdyld-patch.log"
+			llvm_patch_fail=1
+		fi
+	fi
+fi
+
 # The upstream i686 trampoline's absolute memory operand produces R_386_32
 # relocations in a shared object. Replay the Termux patch and require a PIC
 # link here, before the full Julia build reaches julia-deps.
@@ -870,15 +903,15 @@ done
 
 echo
 echo "===== summary ====="
-printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
-	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
+printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s llvm_patch=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
+	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$llvm_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
 if [ "$patch_fail" -gt 0 ] || [ "$endian_fail" -gt 0 ] || [ "$goal_fail" -gt 0 ] || [ "$pipe_fail" -gt 0 ] || [ "$PRE_RC" != 0 ] || [ "$CONF_RC" != 0 ] \
 	|| [ "$make_user_fail" -gt 0 ] || [ "$inc_fail" -gt 0 ] || [ "$dep_fail" -gt 0 ] \
 	|| [ "$lbt_fail" -gt 0 ] || [ "$lbt_pic_fail" -gt 0 ] \
-	|| [ "$ext_fail" -gt 0 ] || [ "$dep_patch_fail" -gt 0 ] || [ "$lib_fail" -gt 0 ] \
+	|| [ "$ext_fail" -gt 0 ] || [ "$dep_patch_fail" -gt 0 ] || [ "$llvm_patch_fail" -gt 0 ] || [ "$lib_fail" -gt 0 ] \
 	|| [ "$triplet_fail" -gt 0 ] || [ "$soname_fail" -gt 0 ] || [ "$repo_fail" -gt 0 ]; then
 	echo "GATE: FAIL — fix the recipe before launching any build"
 	exit 5
 fi
-echo "GATE: PASS (every patch applies, endianness settles little-endian, the goals the recipe hands to make ask for nothing the network provides, no assertion is decided by a SIGPIPE, configure produces a Make.user Make.inc accepts, libblastrampoline targets a supported architecture, the i686 PIC link is checked when applicable, every system dep is real and the loader resolves it, the triplet the sysimage embeds parses, and every versioned soname the sysimage dlopens has an answer)"
+echo "GATE: PASS (every package and bundled-dependency patch applies, including the pinned LLVM rtdyld patch; endianness settles little-endian; recipe goals need no network downloads; configure produces a valid Make.user; the architecture-specific libblastrampoline checks pass; system dependencies and sonames resolve)"
 exit 0
