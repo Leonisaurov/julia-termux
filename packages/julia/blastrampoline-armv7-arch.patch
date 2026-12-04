@@ -11,4 +11,17 @@
 +endif
 +BLASTRAMPOLINE_BUILD_OPTS := $(MAKE_COMMON) CC="$(CC) $(SANITIZE_OPTS)" CFLAGS="$(CFLAGS)" LDFLAGS="$(LDFLAGS)"
 +BLASTRAMPOLINE_BUILD_OPTS += ARCH="$(BLASTRAMPOLINE_ARCH)" OS="$(OS)"
+@@ -12,3 +18,9 @@
+-$(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/build-configured: $(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/source-extracted
+-	mkdir -p $(dir $@)
+-	echo 1 > $@
++ifeq ($(ARCH),i686)
++$(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/source-patched: $(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/source-extracted
++	cd $(dir $@) && patch -p1 -f < $(SRCDIR)/patches/termux-blastrampoline-i686-pic.patch
++	echo 1 > $@
++$(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/build-configured: $(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/source-patched
++endif
++$(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/build-configured: $(BUILDDIR)/$(BLASTRAMPOLINE_SRC_DIR)/source-extracted
++	mkdir -p $(dir $@)
++	echo 1 > $@
 

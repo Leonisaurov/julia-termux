@@ -1,0 +1,15 @@
+--- a/src/trampolines/trampolines_i686.S
++++ b/src/trampolines/trampolines_i686.S
+@@ -8,7 +8,12 @@
+     CET_START(); \
+     mov $SYMBOL_IDX(idx),%eax; \
+-    jmpl *(NAMEADDR(name)); \
++    call 1f; \
++1:  popl %ecx; \
++    addl $_GLOBAL_OFFSET_TABLE_+[.-1b],%ecx; \
++    movl NAMEADDR(name)@GOT(%ecx),%ecx; \
++    movl (%ecx),%ecx; \
++    jmpl *%ecx; \
+     ud2; \
+ .cfi_endproc; \
+ EXPORT(name); \

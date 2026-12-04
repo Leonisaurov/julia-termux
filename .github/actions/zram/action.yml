@@ -22,11 +22,13 @@ runs:
       run: |
         set -euo pipefail
         full_kernel_version="$(uname -r)"
+        architecture="$(uname -m)"
         kernel_version="$(printf '%s\n' "$full_kernel_version" | grep -o '^[0-9.]*')"
         tar_kernel_version="${kernel_version%\.0}"
         test -n "$kernel_version"
         {
           echo "full=$full_kernel_version"
+          echo "architecture=$architecture"
           echo "version=$kernel_version"
           echo "tar=$tar_kernel_version"
           echo "modules=/lib/modules/$full_kernel_version"
@@ -37,7 +39,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: .github/actions/zram/zram.ko.zst
-        key: zram-${{ steps.kernel.outputs.full }}-${{ hashFiles('.github/actions/zram/linux-kernel-signing-keys.gpg') }}-${{ hashFiles('.github/actions/zram/action.yml') }}
+        key: zram-${{ steps.kernel.outputs.architecture }}-${{ steps.kernel.outputs.full }}-${{ hashFiles('.github/actions/zram/linux-kernel-signing-keys.gpg') }}-${{ hashFiles('.github/actions/zram/action.yml') }}
 
     - name: Build zram kernel module
       if: steps.cache.outputs.cache-hit != 'true'
@@ -73,6 +75,23 @@ runs:
       run: |
         set -euo pipefail
         test -s .github/actions/zram/zram.ko.zst
+        uncompressed_module="$RUNNER_TEMP/zram.ko"
+        zstd -q -d -f .github/actions/zram/zram.ko.zst -o "$uncompressed_module"
+        case "$(uname -m)" in
+          x86_64) expected_machine='Advanced Micro Devices X86-64' ;;
+          aarch64) expected_machine='AArch64' ;;
+          *) echo "unsupported runner architecture for zram: $(uname -m)" >&2; exit 2 ;;
+        esac
+        actual_machine=$(readelf -h "$uncompressed_module" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')
+        [[ "$actual_machine" == "$expected_machine" ]] || {
+          echo "zram module architecture mismatch: $actual_machine (expected $expected_machine)" >&2
+          exit 2
+        }
+        module_vermagic=$(modinfo -F vermagic "$uncompressed_module")
+        case "$module_vermagic" in
+          "$(uname -r)"*) ;;
+          *) echo "zram module vermagic mismatch: $module_vermagic (kernel $(uname -r))" >&2; exit 2 ;;
+        esac
         sudo install -D -m 0644 .github/actions/zram/zram.ko.zst "$MODULES_DIR/kernel/zram.ko.zst"
         sudo depmod
         sudo modprobe zram
@@ -89,4 +108,4 @@ runs:
       uses: actions/cache/save@v4
       with:
         path: .github/actions/zram/zram.ko.zst
-        key: zram-${{ steps.kernel.outputs.full }}-${{ hashFiles('.github/actions/zram/linux-kernel-signing-keys.gpg') }}-${{ hashFiles('.github/actions/zram/action.yml') }}
+        key: zram-${{ steps.kernel.outputs.architecture }}-${{ steps.kernel.outputs.full }}-${{ hashFiles('.github/actions/zram/linux-kernel-signing-keys.gpg') }}-${{ hashFiles('.github/actions/zram/action.yml') }}

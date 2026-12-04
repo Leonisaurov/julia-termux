@@ -507,6 +507,7 @@ done
 echo
 echo "===== bundled-dep patch application ====="
 dep_patch_fail=0
+lbt_pic_fail=0
 for mk in "$SRCDIR"/deps/*.mk; do
 	dep="$(basename "$mk" .mk)"
 	for ref in $(grep -o '\$(SRCDIR)/patches/termux-[A-Za-z0-9_.-]*\.patch' "$mk" 2>/dev/null); do
@@ -550,6 +551,57 @@ for mk in "$SRCDIR"/deps/*.mk; do
 		fi
 	done
 done
+
+# The upstream i686 trampoline's absolute memory operand produces R_386_32
+# relocations in a shared object. Replay the Termux patch and require a PIC
+# link here, before the full Julia build reaches julia-deps.
+if [ "$REHEARSAL_ARCH" = i686 ]; then
+	lbt_src="$WORK/dep-blastrampoline"
+	lbt_patch="$SRCDIR/deps/patches/termux-blastrampoline-i686-pic.patch"
+	lbt_probe="$WORK/lbt-i686-pic-probe"
+	lbt_object="$WORK/trampolines_i686.o"
+	lbt_shared="$WORK/libblastrampoline-i686-pic-probe.so"
+	if [ ! -s "$lbt_src/src/trampolines/trampolines_i686.S" ] || [ ! -s "$lbt_patch" ]; then
+		echo "FAIL  i686 libblastrampoline source or Termux PIC patch is missing"
+		lbt_pic_fail=1
+	else
+		mkdir -p "$lbt_probe"
+		cp -a "$lbt_src/." "$lbt_probe/"
+		if (cd "$lbt_probe" && patch -p1 -f < "$lbt_patch" > "$WORK/lbt-pic-patch.txt" 2>&1); then
+			if clang -m32 -fPIC -DARCH_i686 -c \
+				"$lbt_probe/src/trampolines/trampolines_i686.S" -o "$lbt_object" \
+				2> "$WORK/lbt-pic-compile.txt"; then
+				if ld.lld -m elf_i386 -shared -z text -o "$lbt_shared" "$lbt_object" \
+					2> "$WORK/lbt-pic-link.txt"; then
+					if readelf -d "$lbt_shared" > "$WORK/lbt-pic-dynamic.txt" 2> "$WORK/lbt-pic-readelf.txt"; then
+						if grep -q TEXTREL "$WORK/lbt-pic-dynamic.txt"; then
+							echo "FAIL  i686 trampoline shared object still contains TEXTREL"
+							lbt_pic_fail=1
+						else
+							echo "PASS  i686 libblastrampoline trampoline links as PIC with -z text"
+						fi
+					else
+						echo "FAIL  readelf could not inspect the i686 trampoline probe"
+						sed 's/^/        /' "$WORK/lbt-pic-readelf.txt"
+						lbt_pic_fail=1
+					fi
+				else
+					echo "FAIL  lld rejected the i686 trampoline shared-object link"
+					sed 's/^/        /' "$WORK/lbt-pic-link.txt" | head -12
+					lbt_pic_fail=1
+				fi
+			else
+				echo "FAIL  clang could not assemble the patched i686 trampoline"
+				sed 's/^/        /' "$WORK/lbt-pic-compile.txt" | head -12
+				lbt_pic_fail=1
+			fi
+		else
+			echo "FAIL  the Termux i686 PIC patch did not apply to libblastrampoline"
+			sed 's/^/        /' "$WORK/lbt-pic-patch.txt" | head -12
+			lbt_pic_fail=1
+		fi
+	fi
+fi
 
 # ---- the loader has to answer the question base/Makefile will ask it ----
 # base/Makefile:166 runs `libwhich -p <soname> 2>/dev/null` for every
@@ -818,15 +870,15 @@ done
 
 echo
 echo "===== summary ====="
-printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s lbt_arch=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
-	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$lbt_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
+printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
+	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
 if [ "$patch_fail" -gt 0 ] || [ "$endian_fail" -gt 0 ] || [ "$goal_fail" -gt 0 ] || [ "$pipe_fail" -gt 0 ] || [ "$PRE_RC" != 0 ] || [ "$CONF_RC" != 0 ] \
 	|| [ "$make_user_fail" -gt 0 ] || [ "$inc_fail" -gt 0 ] || [ "$dep_fail" -gt 0 ] \
-	|| [ "$lbt_fail" -gt 0 ] \
+	|| [ "$lbt_fail" -gt 0 ] || [ "$lbt_pic_fail" -gt 0 ] \
 	|| [ "$ext_fail" -gt 0 ] || [ "$dep_patch_fail" -gt 0 ] || [ "$lib_fail" -gt 0 ] \
 	|| [ "$triplet_fail" -gt 0 ] || [ "$soname_fail" -gt 0 ] || [ "$repo_fail" -gt 0 ]; then
 	echo "GATE: FAIL — fix the recipe before launching any build"
 	exit 5
 fi
-echo "GATE: PASS (every patch applies, endianness settles little-endian, the goals the recipe hands to make ask for nothing the network provides, no assertion is decided by a SIGPIPE, configure produces a Make.user Make.inc accepts, libblastrampoline targets a supported architecture, every system dep is real and the loader resolves it, the triplet the sysimage embeds parses, and every versioned soname the sysimage dlopens has an answer)"
+echo "GATE: PASS (every patch applies, endianness settles little-endian, the goals the recipe hands to make ask for nothing the network provides, no assertion is decided by a SIGPIPE, configure produces a Make.user Make.inc accepts, libblastrampoline targets a supported architecture, the i686 PIC link is checked when applicable, every system dep is real and the loader resolves it, the triplet the sysimage embeds parses, and every versioned soname the sysimage dlopens has an answer)"
 exit 0

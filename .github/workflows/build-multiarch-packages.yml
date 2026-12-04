@@ -355,6 +355,7 @@ jobs:
             echo "ZRAM is unavailable; limiting this runner to -j1 for memory safety"
           fi
           export TERMUX_BUILD_JOBS="$build_jobs"
+          echo "TERMUX_JULIA_BUILD_JOBS=$build_jobs" >> "$GITHUB_ENV"
           echo "Using $TERMUX_BUILD_JOBS compile jobs on a $runner_cpus-vCPU runner"
           . "$TERMUX_BUILDER_ENV"
           case "$ARCH" in
@@ -477,6 +478,9 @@ jobs:
           SOURCE_COMMIT: ${{ steps.reuse.outputs.source_sha }}
           SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse.outputs.artifact_digest }}
           TERMUX_PACKAGES_COMMIT: ${{ steps.tp.outputs.sha }}
+          PACKAGE_CACHE_KEY: ${{ steps.cache.outputs.cache-matched-key }}
+          PACKAGE_RECIPE_HASH: ${{ hashFiles('packages/julia/**') }}
+          PACKAGE_REPO_STAMP: ${{ steps.tp.outputs.repo_stamp }}
         run: |
           set -euo pipefail
           deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
@@ -494,9 +498,16 @@ jobs:
               printf 'package_source_artifact_digest=%s\n' "$SOURCE_ARTIFACT_DIGEST"
               printf 'package_source_release=julia-bionic-factory-preview-20261202-r9\n'
               printf 'factory_cache_sidecar=included\n'
-            else
-              printf 'package_source=Termux build-package.sh -j 1\n'
+            elif [[ -n "${TERMUX_JULIA_BUILD_JOBS:-}" ]]; then
+              printf 'package_source=termux_build_package.sh\n'
+              printf 'compile_jobs=%s\n' "$TERMUX_JULIA_BUILD_JOBS"
               printf 'package_source_commit=%s\n' "$GITHUB_SHA"
+              printf 'termux_packages_commit=%s\n' "$TERMUX_PACKAGES_COMMIT"
+            else
+              printf 'package_source=verified_architecture_package_cache\n'
+              printf 'package_cache_key=%s\n' "$PACKAGE_CACHE_KEY"
+              printf 'package_recipe_hash=%s\n' "$PACKAGE_RECIPE_HASH"
+              printf 'termux_package_repo_stamp=%s\n' "$PACKAGE_REPO_STAMP"
               printf 'termux_packages_commit=%s\n' "$TERMUX_PACKAGES_COMMIT"
             fi
           } > bundle/BUILD-PROVENANCE.txt
