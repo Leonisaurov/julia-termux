@@ -20,11 +20,12 @@ make_shell=$(termux_julia_ci_make_shell)
 work=$(mktemp -d "${PREFIX}/tmp/julia-shell-probe.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cat > "${work}/Makefile" <<'MAKE'
-shell_probe := $(shell printf host-shell-ok)
+shell_probe := $(shell printf '%s' "${BASH:-unset}")
 
 all:
-	@test "$(shell_probe)" = host-shell-ok
-	@printf '%s\n' "$BASH_VERSION" > "$(OUT)"
+	@test "$(shell_probe)" = "$(TERMUX_BUILDER_HOSTBIN)/bash"
+	@test "${BASH:-}" = "$(TERMUX_BUILDER_HOSTBIN)/bash"
+	@printf '%s\n' "${BASH:-unset}" > "$(OUT)"
 MAKE
 
 run_probe() {
@@ -52,4 +53,10 @@ run_probe
 	echo "GNU make did not execute its recipe through the host Bash bridge" >&2
 	exit 3
 }
-printf 'PASS: Julia make shell bridge (%s)\n' "$(cat "${work}/shell-version.txt")"
+IFS= read -r actual < "${work}/shell-version.txt"
+expected="${TERMUX_BUILDER_HOSTBIN}/bash"
+[ "${actual}" = "${expected}" ] || {
+	printf 'Make shell was %s, expected host Bash %s\n' "${actual}" "${expected}" >&2
+	exit 4
+}
+printf 'PASS: Julia make shell bridge (%s)\n' "${actual}"
