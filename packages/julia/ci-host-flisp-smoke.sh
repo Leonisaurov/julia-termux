@@ -18,6 +18,29 @@ tar -xzf "$archive" -C "$work"
 source_dir="$work/julia-${TERMUX_PKG_VERSION}"
 bash "$repo_root/packages/julia/ci-host-flisp-config.sh" "$source_dir"
 
+# The normal Julia build generates this linker version map from LLVM's config
+# before building Flisp. The isolated host-tool smoke has no LLVM yet, so derive
+# the same symbol-version labels from the pinned source metadata.
+julia_version=$(tr -d '[:space:]' < "$source_dir/VERSION")
+julia_version=${julia_version%%-*}
+julia_abi=$(awk -F. '{ print $1 "." $2 }' <<< "$julia_version")
+llvm_version=$(awk -F':=' '/^[[:space:]]*LLVM_VER[[:space:]]*:=/ {
+	gsub(/[[:space:]]/, "", $2); print $2; exit
+}' "$source_dir/deps/llvm.version")
+[[ "$julia_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && \
+	"$llvm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+	echo "could not derive Julia/LLVM symbol versions for host Flisp" >&2
+	exit 2
+}
+llvm_abi=$(awk -F. '{ print $1 "." $2 }' <<< "$llvm_version")
+sed \
+	-e "s/@JULIA_SHLIB_SYMBOL_VERSION@/JL_LIBJULIA_${julia_abi}/" \
+	-e "s/@LLVM_SHLIB_SYMBOL_VERSION@/JL_LLVM_${llvm_abi}/" \
+	"$source_dir/src/julia.expmap.in" > "$source_dir/src/julia.expmap" || {
+	echo "could not generate Julia's host linker symbol map" >&2
+	exit 2
+}
+
 # Julia's build is in-tree. Use the extracted source as O= so nested make keeps
 # absolute paths rooted in that same tree and resolves src/support as it does
 # in the package build. All generated files stay in this temporary source.
