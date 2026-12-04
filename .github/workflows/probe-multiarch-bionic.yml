@@ -38,35 +38,13 @@ concurrency:
 jobs:
   bionic-userland-qemu:
     name: Termux ${{ matrix.arch }} Bionic userland
-    if: ${{ inputs.architecture == '' || inputs.architecture == 'all' || inputs.architecture == matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ (matrix.arch == 'aarch64' || matrix.arch == 'arm') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
-        include:
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-            system_image: fixture
-          - arch: arm
-            runner: ubuntu-24.04-arm
-            # Google no longer ships a 32-bit ARM image at API 28. Termux's
-            # minimum Android API is 24, whose official armeabi-v7a image
-            # contains the 32-bit Bionic linker and libraries this ABI needs.
-            system_image: armeabi-v7a-24_r07.zip
-            system_image_bytes: 283677512
-            system_image_sha1: 3454546b4eed2d6c3dd06d47757d6da9f4176033
-          - arch: i686
-            runner: ubuntu-24.04
-            system_image: x86-28_r04.zip
-            system_image_bytes: 437320152
-            system_image_sha1: ce03c42d80c0fc6dc47f6455dbee7aa275d02780
-          - arch: x86_64
-            runner: ubuntu-24.04
-            system_image: x86_64-28_r04.zip
-            system_image_bytes: 564792723
-            system_image_sha1: d47a85c8f4e9fd57df97814ad8884eeb0f3a0ef0
+        arch: ${{ fromJSON((inputs.architecture == '' || inputs.architecture == 'all') && '["aarch64","arm","i686","x86_64"]' || format('["{0}"]', inputs.architecture)) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -98,9 +76,9 @@ jobs:
       - name: Fetch the pinned Android system image
         if: matrix.arch != 'aarch64'
         env:
-          IMAGE: ${{ matrix.system_image }}
-          IMAGE_BYTES: ${{ matrix.system_image_bytes }}
-          IMAGE_SHA1: ${{ matrix.system_image_sha1 }}
+          IMAGE: ${{ matrix.arch == 'arm' && 'armeabi-v7a-24_r07.zip' || matrix.arch == 'i686' && 'x86-28_r04.zip' || matrix.arch == 'x86_64' && 'x86_64-28_r04.zip' }}
+          IMAGE_BYTES: ${{ matrix.arch == 'arm' && '283677512' || matrix.arch == 'i686' && '437320152' || matrix.arch == 'x86_64' && '564792723' }}
+          IMAGE_SHA1: ${{ matrix.arch == 'arm' && '3454546b4eed2d6c3dd06d47757d6da9f4176033' || matrix.arch == 'i686' && 'ce03c42d80c0fc6dc47f6455dbee7aa275d02780' || matrix.arch == 'x86_64' && 'd47a85c8f4e9fd57df97814ad8884eeb0f3a0ef0' }}
         run: |
           set -euo pipefail
           image_zip="$RUNNER_TEMP/$IMAGE"

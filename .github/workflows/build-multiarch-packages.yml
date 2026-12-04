@@ -20,7 +20,7 @@ on:
           - i686
           - x86_64
       gate_only:
-        description: Run all four no-compile gates without building executable packages
+        description: Run the selected ABI's no-compile gate without building packages
         type: boolean
         required: false
         default: false
@@ -50,28 +50,18 @@ jobs:
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
-    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') && (inputs.architecture == 'all' || inputs.architecture == matrix.arch) }}
-    runs-on: ${{ matrix.runner }}
+    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
+    # ARMv7 runs on x86_64 because the hosted ARM64 kernel rejects its
+    # personality(PER_LINUX32) call; the build uses bounded qemu-arm there.
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 360
     strategy:
-      # Build each ABI on its own hosted runner so slow 32-bit builds do not
-      # block the other architectures. Cold builds use all runner CPUs when
-      # zram is active; the emulator still requires every package job to succeed.
+      # Build each selected ABI on its own runner. Cold builds use all runner
+      # CPUs when zram is active; the emulator smoke needs the x86_64 package.
       fail-fast: false
       max-parallel: 4
       matrix:
-        include:
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-          - arch: arm
-            # ARMv7 Bionic calls personality(PER_LINUX32) during startup. The
-            # hosted ARM64 kernel rejects it, so run this ABI under qemu-arm on
-            # x86_64, whose kernel supports the 32-bit Linux personality.
-            runner: ubuntu-24.04
-          - arch: i686
-            runner: ubuntu-24.04
-          - arch: x86_64
-            runner: ubuntu-24.04
+        arch: ${{ fromJSON((inputs.architecture == '' || inputs.architecture == 'all') && '["aarch64","arm","i686","x86_64"]' || format('["{0}"]', inputs.architecture)) }}
     env:
       ARCH: ${{ matrix.arch }}
       RECIPE: packages/julia/build.sh
