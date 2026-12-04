@@ -200,6 +200,14 @@ CLANG_RT_BUILTINS := ${_builtins}
 # package; the CI runner has the memory for it.
 JULIA_PRECOMPILE := 1
 EOF
+	if [ "${JULIA_TERMUX_CI_HOST_FLISP:-0}" = 1 ]; then
+		(
+			unset LD_PRELOAD LD_LIBRARY_PATH
+			"${TERMUX_BUILDER_HOSTBIN}/bash" \
+				"${TERMUX_PKG_BUILDER_DIR}/ci-host-flisp-config.sh" "${TERMUX_PKG_SRCDIR}"
+		) || \
+			termux_error_exit "could not configure the native host Flisp tool for x86_64 CI"
+	fi
 	echo "[build.sh] generated Make.user with CLANG_RT_BUILTINS=${_builtins}"
 }
 

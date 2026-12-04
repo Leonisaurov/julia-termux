@@ -67,6 +67,7 @@ jobs:
       RECIPE: packages/julia/build.sh
       PKG: julia
       REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '' }}
+      JULIA_TERMUX_CI_HOST_FLISP: ${{ matrix.arch == 'x86_64' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -153,6 +154,24 @@ jobs:
           recipe: ${{ env.RECIPE }}
           packages: bsdtar
 
+      - name: Install host development libraries for x86_64 Flisp
+        if: matrix.arch == 'x86_64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          multiarch=$(/usr/bin/gcc -print-multiarch)
+          libdir="/usr/lib/$multiarch"
+          if [[ ! -f /usr/include/uv.h || ! -f /usr/include/utf8proc.h || \
+                ! -e "$libdir/libuv.so" || ! -e "$libdir/libutf8proc.so" ]]; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y libuv1-dev libutf8proc-dev
+          fi
+          test -f /usr/include/uv.h
+          test -f /usr/include/utf8proc.h
+          test -e "$libdir/libuv.so"
+          test -e "$libdir/libutf8proc.so"
+          echo "Host Flisp libraries: libuv and utf8proc ($libdir)"
+
       - name: Use host helpers for architecture independent build steps
         shell: bash
         run: |
@@ -173,12 +192,21 @@ jobs:
           # Bionic sed crashes under libtermux-exec on x86 runners. Keep the host
           # curl out of Bionic processes; it is reached through the loopback proxy.
           install_host_wrapper sed
+          if [ "$ARCH" = x86_64 ]; then
+            # Native Bionic Perl segfaults on the Ubuntu x86_64 runner, even with
+            # libtermux-exec unloaded. Julia's build only needs host Perl for
+            # generated headers, so route those invocations to runner Perl.
+            install_host_wrapper perl
+          fi
           if [ "$ARCH" = arm ] || [ "$ARCH" = i686 ]; then
             # The QEMU rootfs preflight validated this Bionic userland. Keep
             # its Python so target-specific helper output is tested as well.
             python3 -c 'import platform; print("Build helper Python:", platform.system(), platform.machine(), platform.python_version())'
           fi
           sed --version | head -n 1
+          if [ "$ARCH" = x86_64 ]; then
+            "$PREFIX/bin/perl" -e 'print "PASS host Perl wrapper\n"'
+          fi
 
       - name: Verify Julia's Makefile shell bridge
         shell: bash
@@ -318,6 +346,11 @@ jobs:
           restore-keys: |
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
+
+      - name: Verify host Flisp boot generation before the LLVM build
+        if: ${{ matrix.arch == 'x86_64' && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        shell: bash
+        run: bash packages/julia/ci-host-flisp-smoke.sh
 
       # Follow Termux's package CI: compressed swap adds memory headroom for
       # LLVM's parallel build. If zram cannot be enabled, the build step falls

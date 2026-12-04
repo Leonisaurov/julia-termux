@@ -11,6 +11,9 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
   `x86_64`, `i686` y `arm` (ARMv7), pero no declares esos paquetes soportados
   hasta compilar y pasar smoke en cada arquitectura. No hagas precompilación
   pesada de Julia en el dispositivo.
+- El workflow experimental por ABI puede usar Perl/Flisp del host Ubuntu como
+  generadores cuando el runner no puede ejecutar sus equivalentes Bionic. Eso
+  no habilita cross-compilar Julia o LLVM ni cambia el ABI Bionic del paquete.
 - El runner ARM64 de CI valida ELF, linker y ABI Bionic sobre kernel Linux. No
   equivale a una prueba de Android físico ni de su kernel.
 - Conserva las diferencias entre la release estable y la candidata Bionic.

@@ -15,9 +15,10 @@ sidecar.
 
 ## La arquitectura vigente (no la vuelvas a buscar en otro lado)
 
-El build corre **on-device en modo nativo de termux-packages** sobre un runner
-`ubuntu-24.04-arm`, orquestado por `.github/workflows/build-package.yml` y
-materializado por `.github/actions/termux-builder/action.yml`.
+El build estable corre **on-device en modo nativo de termux-packages** sobre un
+runner `ubuntu-24.04-arm`, orquestado por `.github/workflows/build-package.yml`.
+La expansión experimental por ABI usa `.github/workflows/build-multiarch-packages.yml`
+y el mismo prefijo materializado por `.github/actions/termux-builder/action.yml`.
 
 El pipeline que publica y valida el paquete sigue limitado a **aarch64**. La
 receta mapea además `x86_64`, `i686` y `arm` (ARMv7), y
@@ -26,18 +27,20 @@ demuestra que Julia compile o funcione en esas arquitecturas. No cambies el
 estado de soporte ni publiques esos binarios sin build y smoke nativos/QEMU por
 arquitectura.
 
-- **Host == target.** `build-package.sh` activa su rama on-device porque el
-  action crea `/system/bin/app_process` (`action.yml:51-52`). Con host == target,
-  el `clang` de Termux es el compilador real y por eso el **LLVM bundled**
-  (`USE_SYSTEM_LLVM := 0`, `packages/julia/build.sh:84`) es compilarable.
-- **No existe `XC_HOST` ni cross-compilación ni `host-flisp`.** El builder Docker
-  de x86_64 que los usaba fue **abandonado**: compilaba LLVM 60-76 min para morir
-  en `llvm-min-tblgen: Exec format error`. Si ves `XC_HOST`, `HOSTCC`,
-  `BUILDING_HOST_TOOLS`, `--host` o `host-flisp`, eso es la ruta muerta. Sus
-  ficheros (`scripts/Dockerfile`, `scripts/run-docker.sh`,
-  `scripts/build-deps-docker.sh`, `scripts/build-local.sh`,
-  `scripts/setup-ccache-docker.sh`, `scripts/patch-fuse-overlayfs.sh`) se
-  **borraron el 2026-10-09**: no hay que reconocerlos ni resucitarlos.
+- `build-package.sh` activa su rama on-device porque el action crea
+  `/system/bin/app_process` (`action.yml:51-52`). El compilador del paquete y
+  LLVM siguen siendo el clang/LLVM de Termux para el ABI Bionic de destino.
+- El job experimental `x86_64` ejecuta herramientas Bionic en un runner Ubuntu.
+  Las pruebas mostraron que Perl y `flisp` Bionic se caen allí antes de generar
+  Julia. Solo esos generadores usan Perl y `flisp` nativos del host; el job
+  selecciona `USE_CROSS_FLISP` para el generador, verifica que produzca
+  `julia_flisp.boot` antes de compilar LLVM y no instala esos ejecutables en el
+  paquete. Esto no cambia el compilador ni la ABI del runtime de destino.
+- No reutilices el builder Docker/cross-LLVM de x86_64 que terminaba en
+  `llvm-min-tblgen: Exec format error`. Sus ficheros (`scripts/Dockerfile`,
+  `scripts/run-docker.sh`, `scripts/build-deps-docker.sh`,
+  `scripts/build-local.sh`, `scripts/setup-ccache-docker.sh`,
+  `scripts/patch-fuse-overlayfs.sh`) se **borraron el 2026-10-09**.
 - `packages/llvm-julia` **no es la ruta**: es solo la contingencia cacheada si el
   LLVM bundled resultara no cacheable (PROGRESS "Pendientes" §4). Hoy la receta
   compila LLVM desde `deps/llvm.mk`.
