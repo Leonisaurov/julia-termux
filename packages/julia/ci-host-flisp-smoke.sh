@@ -19,6 +19,8 @@ source_dir="$work/julia-${TERMUX_PKG_VERSION}"
 bash "$repo_root/packages/julia/ci-host-flisp-config.sh" "$source_dir"
 
 build_root="$work/build"
+make -C "$source_dir/src/support" -j2 O="$build_root" \
+	"$build_root/src/support/host/Makefile"
 make -C "$source_dir/src/flisp" -j2 O="$build_root" \
 	"$build_root/src/flisp/host/flisp"
 flisp="$build_root/src/flisp/host/flisp"
