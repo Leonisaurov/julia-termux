@@ -30,7 +30,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$WORK/debs"
 python3 "$ROOT/.github/scripts/termux-closure-resolver.py" \
-	--no-default-roots --with-sha256 "$INDEX" bash dpkg \
+	--no-default-roots --with-sha256 "$INDEX" bash dpkg file perl \
 	> "$WORK/packages.tsv" 2> "$WORK/resolver.log"
 cat "$WORK/resolver.log"
 
@@ -80,6 +80,44 @@ actual_arch=$(run_qemu "$PREFIX/bin/dpkg" --print-architecture)
 }
 echo "PASS  Termux $ARCH bash + dpkg under $QEMU"
 echo "PASS  $ARCH Bionic timezone archive is present: $TZDATA"
+
+# x86_64 hosted runners can execute the matching Bionic linker natively. Julia's
+# cold build previously spent over half an hour before Perl and Flisp crashed, so
+# cheaply distinguish a runner/preload failure before starting another build.
+if [[ "$ARCH" == x86_64 && "$(uname -m)" == x86_64 ]]; then
+	if [[ ! -e /system ]]; then sudo ln -s "$ROOTFS/system" /system; fi
+	for mode in clean preloaded; do
+		for tool in perl file; do
+			log="$WORK/native-${mode}-${tool}.log"
+			rc=0
+			if [[ "$tool" == perl ]]; then
+				tool_args=(-MPOSIX -e 'print POSIX::strftime("%Z\n", localtime(0))')
+			else
+				tool_args=(--version)
+			fi
+			if [[ "$mode" == clean ]]; then
+				ulimit -c 0
+				timeout --signal=TERM --kill-after=2s 10s env -u LD_PRELOAD LD_LIBRARY_PATH="$PREFIX/lib" \
+					ANDROID_ROOT="$ROOTFS/system" ANDROID_DATA=/data TZ=Etc/UTC \
+					"$PREFIX/bin/$tool" "${tool_args[@]}" \
+					> "$log" 2>&1 || rc=$?
+			else
+				ulimit -c 0
+				timeout --signal=TERM --kill-after=2s 10s env LD_PRELOAD="$PREFIX/lib/libtermux-exec.so" LD_LIBRARY_PATH="$PREFIX/lib" \
+					ANDROID_ROOT="$ROOTFS/system" ANDROID_DATA=/data TZ=Etc/UTC \
+					"$PREFIX/bin/$tool" "${tool_args[@]}" \
+					> "$log" 2>&1 || rc=$?
+			fi
+			if [[ "$tool" == perl && "$rc" == 0 ]] && ! grep -qx UTC "$log"; then rc=6; fi
+			if [[ "$rc" == 0 ]]; then
+				echo "DIAGNOSTIC PASS  native $tool $mode"
+			else
+				echo "DIAGNOSTIC FAIL  native $tool $mode (exit $rc)"
+				tail -n 12 "$log" || true
+			fi
+		done
+	done
+fi
 
 mkdir -p "$(dirname "$ROOTFS_ARCHIVE")"
 tar --sort=name --mtime='UTC 1970-01-01' --owner=0 --group=0 --numeric-owner \
