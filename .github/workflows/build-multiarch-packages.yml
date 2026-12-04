@@ -411,7 +411,9 @@ jobs:
             > "$RUNNER_TEMP/run-build.sh"
           chmod 755 "$RUNNER_TEMP/run-build.sh"
           rc=0
-          timeout --signal=TERM --kill-after=30s 18000s \
+          # Leave most of the six-hour GitHub job for the slow 32-bit builds,
+          # while retaining a buffer for package verification and uploads.
+          timeout --signal=TERM --kill-after=30s 20400s \
             "$RUNNER_TEMP/run-build.sh" 2>&1 | tee "$RUNNER_TEMP/build.log" || rc=${PIPESTATUS[0]}
           echo "Termux build exit code: $rc"
           ls -lh "$GITHUB_WORKSPACE/output"
