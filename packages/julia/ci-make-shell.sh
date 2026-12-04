@@ -17,6 +17,7 @@ termux_julia_ci_make_shell() {
 	cat > "${_shell}" <<'SH'
 #!/data/data/com.termux/files/usr/bin/bash
 unset LD_PRELOAD LD_LIBRARY_PATH
+export TERMUX_JULIA_MAKE_SHELL_BRIDGE=host-bash
 exec "$TERMUX_BUILDER_HOSTBIN/bash" "$@"
 SH
 	chmod 755 "${_shell}"

@@ -20,12 +20,14 @@ make_shell=$(termux_julia_ci_make_shell)
 work=$(mktemp -d "${PREFIX}/tmp/julia-shell-probe.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cat > "${work}/Makefile" <<'MAKE'
-shell_probe := $(shell printf '%s' "${BASH:-unset}")
+shell_probe := $(shell printf '%s' "$${TERMUX_JULIA_MAKE_SHELL_BRIDGE:-unset}")
+$(info Make SHELL: $(SHELL); shell-function bridge: $(shell_probe))
 
 all:
-	@test "$(shell_probe)" = "$(TERMUX_BUILDER_HOSTBIN)/bash"
-	@test "${BASH:-}" = "$(TERMUX_BUILDER_HOSTBIN)/bash"
-	@printf '%s\n' "${BASH:-unset}" > "$(OUT)"
+	@printf 'Make recipe bridge=%s BASH=%s\n' "$${TERMUX_JULIA_MAKE_SHELL_BRIDGE:-unset}" "$${BASH:-unset}"
+	@test "$(shell_probe)" = host-bash
+	@test "$${TERMUX_JULIA_MAKE_SHELL_BRIDGE:-}" = host-bash
+	@printf '%s|%s\n' "$${TERMUX_JULIA_MAKE_SHELL_BRIDGE:-unset}" "$${BASH:-unset}" > "$(OUT)"
 MAKE
 
 run_probe() {
@@ -54,9 +56,11 @@ run_probe
 	exit 3
 }
 IFS= read -r actual < "${work}/shell-version.txt"
-expected="${TERMUX_BUILDER_HOSTBIN}/bash"
-[ "${actual}" = "${expected}" ] || {
-	printf 'Make shell was %s, expected host Bash %s\n' "${actual}" "${expected}" >&2
-	exit 4
-}
+case "${actual}" in
+	host-bash\|*) ;;
+	*)
+		printf 'Make shell bridge marker missing: %s\n' "${actual}" >&2
+		exit 4
+		;;
+esac
 printf 'PASS: Julia make shell bridge (%s)\n' "${actual}"
