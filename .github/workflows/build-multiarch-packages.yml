@@ -13,12 +13,6 @@ on:
         type: boolean
         required: false
         default: false
-      gate_arch:
-        description: Limit a gate-only run to one ABI, or test all four
-        type: choice
-        options: [all, aarch64, arm, i686, x86_64]
-        required: true
-        default: all
       reuse_aarch64_run_id:
         description: Reuse the validated aarch64 Julia package artifact from this successful factory run
         type: string
@@ -43,7 +37,7 @@ jobs:
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
-    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') && (!inputs.gate_only || inputs.gate_arch == 'all' || inputs.gate_arch == matrix.arch) }}
+    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
