@@ -585,7 +585,10 @@ jobs:
   android-emulator:
     name: Final native Android x86_64 package smoke
     needs: build
-    if: ${{ needs.build.result == 'success' && !inputs.gate_only && (inputs.architecture == 'all' || inputs.architecture == 'x86_64') }}
+    # The Bionic preflight is intentionally skipped when a validated rootfs is
+    # reused. Include an explicit status function so that skipped preflight does
+    # not implicitly suppress this final smoke after the package build succeeds.
+    if: ${{ !cancelled() && needs.build.result == 'success' && !inputs.gate_only && (inputs.architecture == 'all' || inputs.architecture == 'x86_64') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
