@@ -51,7 +51,10 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
           - arch: arm
-            runner: ubuntu-24.04-arm
+            # ARMv7 Bionic calls personality(PER_LINUX32) during startup. The
+            # hosted ARM64 kernel rejects it, so run this ABI under qemu-arm on
+            # x86_64, whose kernel supports the 32-bit Linux personality.
+            runner: ubuntu-24.04
           - arch: i686
             runner: ubuntu-24.04
           - arch: x86_64
