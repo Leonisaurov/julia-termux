@@ -47,6 +47,12 @@ esac
 # which the runtime list above already covers.
 TERMUX_PKG_BUILD_DEPENDS="binutils, blas-openblas, ca-certificates, clang, cmake, diffutils, file, findutils, gawk, git, lld, llvm, m4, make, patch, patchelf, perl, pkg-config, python, sed, tar, which, xz-utils"
 
+# Under CI, Bionic sh crashes on the runner's native compat path and under
+# QEMU-user. GNU make still executes package/Julia recipes through its own shell,
+# so route just those recipes through runner Bash. On a phone, the CI variable is
+# absent and the normal Termux shell is retained.
+source "${BASH_SOURCE[0]%/*}/ci-make-shell.sh"
+
 # The pkgimages (Julia's precompiled stdlib caches under share/julia/compiled/)
 # are emitted by Julia's own JIT, not linked by the C toolchain, so their calls
 # to bionic's memset/memcpy/memmove/sigsetjmp stay as `NOTYPE ... UND` and
@@ -296,6 +302,9 @@ termux_step_make() {
 	# width as the make parallelism so the runner's memory is not oversubscribed.
 	export JULIA_NUM_PRECOMPILE_TASKS="${TERMUX_PKG_MAKE_PROCESSES}"
 	local -a _make_args=("${BUILD_TRIPLET_OVERRIDE}")
+	local _make_shell
+	_make_shell=$(termux_julia_ci_make_shell)
+	[ -z "${_make_shell}" ] || _make_args+=("SHELL=${_make_shell}")
 	if [ -n "${TERMUX_JULIA_QEMU_USER:-}" ]; then
 		_make_args+=("$(termux_julia_qemu_libwhich_arg)")
 	fi
@@ -307,6 +316,9 @@ termux_step_make_install() {
 	# The install target fixes rpaths and rewrites the loader's DEP_LIBS
 	# string; it is not parallel-safe.
 	local -a _make_args=("${BUILD_TRIPLET_OVERRIDE}")
+	local _make_shell
+	_make_shell=$(termux_julia_ci_make_shell)
+	[ -z "${_make_shell}" ] || _make_args+=("SHELL=${_make_shell}")
 	if [ -n "${TERMUX_JULIA_QEMU_USER:-}" ]; then
 		_make_args+=("$(termux_julia_qemu_libwhich_arg)")
 	fi
