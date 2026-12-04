@@ -36,7 +36,10 @@ runtime_debs=("$WORK"/debs/*.deb)
 
 echo "== Install the offline Termux runtime closure and the built Julia .deb"
 dpkg --force-depends --unpack "${runtime_debs[@]}" "$JULIA_DEB"
-dpkg --configure -a
+# Bootstrap's OpenSSL config differs from the package's version. CI has no
+# operator to answer dpkg's conffile prompt, so keep the installed config and
+# let dpkg apply its default for any other conffiles without prompting.
+DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a
 dpkg -s julia | grep -q '^Status: install ok installed$'
 
 export JULIA_DEPOT_PATH="$EMPTY_DEPOT:$PREFIX/share/julia"
