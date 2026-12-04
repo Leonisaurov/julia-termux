@@ -23,6 +23,14 @@ override CC := /usr/bin/gcc
 override CXX := /usr/bin/g++
 override AR := /usr/bin/ar
 override RANLIB := /usr/bin/ranlib
+# Termux's package builder exports target Bionic flags into recursive make.
+# Keep those include and library paths away from this host-only generator: GCC
+# must not parse Bionic's Clang-specific headers or link against target libs.
+override CFLAGS :=
+override CPPFLAGS :=
+override CXXFLAGS :=
+override LDFLAGS :=
+override CXXLDFLAGS :=
 override LIBUV := $host_libdir/libuv.so
 override LIBUV_INC := /usr/include
 override LIBUTF8PROC := $host_libdir/libutf8proc.so

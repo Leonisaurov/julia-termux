@@ -44,7 +44,22 @@ sed \
 # Julia's build is in-tree. Use the extracted source as O= so nested make keeps
 # absolute paths rooted in that same tree and resolves src/support as it does
 # in the package build. All generated files stay in this temporary source.
-make -C "$source_dir/src/flisp" -j2 O="$source_dir" \
+
+# The Termux package builder exports Bionic sysroot flags to recursive make.
+# Poison include paths make this smoke fail immediately if Make.host.user stops
+# scrubbing those target-only flags from the host Flisp compilation.
+poison_include="$work/termux-prefix/include"
+mkdir -p "$poison_include"
+printf '#error Termux target CFLAGS leaked into host Flisp\n' \
+	> "$poison_include/stdio.h"
+
+env \
+	CFLAGS="-I$poison_include" \
+	CPPFLAGS="-isystem $poison_include" \
+	CXXFLAGS="-I$poison_include" \
+	LDFLAGS="-L$work/termux-prefix/lib" \
+	CXXLDFLAGS="-L$work/termux-prefix/lib" \
+	make -C "$source_dir/src/flisp" -j2 O="$source_dir" \
 	"$source_dir/src/flisp/host/flisp"
 flisp="$source_dir/src/flisp/host/flisp"
 test -x "$flisp"
