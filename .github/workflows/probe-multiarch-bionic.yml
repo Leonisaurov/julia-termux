@@ -37,7 +37,9 @@ concurrency:
 jobs:
   bionic-userland-qemu:
     name: Termux ${{ matrix.arch }} Bionic userland
-    runs-on: ${{ (matrix.arch == 'aarch64' || matrix.arch == 'arm') && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # Android ARMv7 requires the 32-bit personality call that hosted ARM64
+    # kernels reject, so probe it under bounded QEMU on the x86_64 runner.
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
