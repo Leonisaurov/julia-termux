@@ -41,11 +41,11 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     strategy:
-      # Let the remaining ABIs report their independent gate results if one
-      # platform exposes a runner-specific limitation. max-parallel keeps this
-      # serial, and the emulator still requires every package job to succeed.
+      # Build each ABI on its own hosted runner so slow 32-bit builds do not
+      # block the other architectures. Each runner still builds with -j1 and
+      # the Android emulator still requires every package job to succeed.
       fail-fast: false
-      max-parallel: 1
+      max-parallel: 4
       matrix:
         include:
           - arch: aarch64
@@ -306,6 +306,17 @@ jobs:
           restore-keys: |
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
+
+      # Follow Termux's package CI: compressed swap adds memory headroom for
+      # LLVM. It does not add CPU, so keep the per-runner build bounded at -j1.
+      - name: Add optional compressed swap for a cold build
+        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        uses: ./.github/actions/zram
+        continue-on-error: true
+        with:
+          algorithm: zstd
+          size: 16G
+          priority: 100
 
       - name: Repackage the cache hit with the current juliac launcher
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key != '' }}
