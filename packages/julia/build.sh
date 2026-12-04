@@ -48,9 +48,8 @@ esac
 TERMUX_PKG_BUILD_DEPENDS="binutils, blas-openblas, ca-certificates, clang, cmake, diffutils, file, findutils, gawk, git, lld, llvm, m4, make, patch, patchelf, perl, pkg-config, python, sed, tar, which, xz-utils"
 
 # Under CI, Bionic sh crashes on the runner's native compat path and under
-# QEMU-user. GNU make still executes package/Julia recipes through its own shell,
-# so route just those recipes through runner Bash. On a phone, the CI variable is
-# absent and the normal Termux shell is retained.
+# QEMU-user. Route GNU make recipes and direct #!/bin/sh launches through runner
+# Bash. On a phone, the CI variable is absent and the normal Termux shell stays.
 source "${BASH_SOURCE[0]%/*}/ci-make-shell.sh"
 
 # The pkgimages (Julia's precompiled stdlib caches under share/julia/compiled/)
@@ -101,6 +100,7 @@ BUILD_TRIPLET_OVERRIDE="BB_TRIPLET_LIBGFORTRAN_CXXABI=${JULIA_TERMUX_TRIPLET}"
 
 termux_step_pre_configure() {
 	mkdir -p "${TERMUX_PKG_SRCDIR}/deps/patches"
+	termux_julia_ci_install_sh_bridge || termux_error_exit "could not install the CI /bin/sh bridge"
 	# shellcheck disable=SC2086
 	install -m 644 "${TERMUX_PKG_BUILDER_DIR}"/patches/deps/*.patch \
 		"${TERMUX_PKG_SRCDIR}/deps/patches/" || termux_error_exit "missing deps patches"

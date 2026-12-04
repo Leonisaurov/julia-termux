@@ -17,6 +17,10 @@ make_shell=$(termux_julia_ci_make_shell)
 	echo "CI host Make shell was not created" >&2
 	exit 2
 }
+termux_julia_ci_install_sh_bridge || {
+	echo "Could not install the CI /bin/sh bridge" >&2
+	exit 2
+}
 work=$(mktemp -d "${PREFIX}/tmp/julia-shell-probe.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 cat > "${work}/Makefile" <<'MAKE'
@@ -64,3 +68,43 @@ case "${actual}" in
 		;;
 esac
 printf 'PASS: Julia make shell bridge (%s)\n' "${actual}"
+
+cat > "${work}/direct-sh-probe" <<'SH'
+#!/bin/sh
+printf '%s\n' "${TERMUX_JULIA_MAKE_SHELL_BRIDGE:-unset}" > "${OUT}"
+SH
+chmod 755 "${work}/direct-sh-probe"
+run_direct_sh_probe() {
+	local _qemu=
+	case "${ARCH}" in
+		arm) _qemu="${TERMUX_BUILDER_HOSTBIN}/qemu-arm-static" ;;
+		i686) _qemu="${TERMUX_BUILDER_HOSTBIN}/qemu-i386-static" ;;
+	esac
+	if [ -n "${_qemu}" ]; then
+		env -u LD_PRELOAD -u LD_LIBRARY_PATH "${_qemu}" -L / \
+			-E "LD_PRELOAD=${PREFIX}/lib/libtermux-exec.so" \
+			-E "TERMUX_BUILDER_HOSTBIN=${TERMUX_BUILDER_HOSTBIN}" \
+			-E "TERMUX_JULIA_MAKE_SHELL_BRIDGE=unset" \
+			-E "PATH=${PREFIX}/bin:${TERMUX_BUILDER_HOSTBIN}:${PATH}" \
+			-E "TMPDIR=${PREFIX}/tmp" -E "OUT=${work}/direct-sh-version.txt" \
+			"${PREFIX}/bin/bash" -c '"$1"' _ "${work}/direct-sh-probe"
+	else
+		LD_PRELOAD="${PREFIX}/lib/libtermux-exec.so" \
+		TERMUX_BUILDER_HOSTBIN="${TERMUX_BUILDER_HOSTBIN}" \
+		TERMUX_JULIA_MAKE_SHELL_BRIDGE=unset \
+		PATH="${PREFIX}/bin:${TERMUX_BUILDER_HOSTBIN}:${PATH}" \
+		TMPDIR="${PREFIX}/tmp" OUT="${work}/direct-sh-version.txt" \
+		"${PREFIX}/bin/bash" -c '"$1"' _ "${work}/direct-sh-probe"
+	fi
+}
+run_direct_sh_probe
+[ -s "${work}/direct-sh-version.txt" ] || {
+	echo "Direct #!/bin/sh launch did not use the CI host bridge" >&2
+	exit 5
+}
+IFS= read -r actual < "${work}/direct-sh-version.txt"
+[ "${actual}" = host-posix-sh ] || {
+	printf 'Direct #!/bin/sh bridge marker missing: %s\n' "${actual}" >&2
+	exit 6
+}
+echo "PASS: direct #!/bin/sh bridge (${actual})"

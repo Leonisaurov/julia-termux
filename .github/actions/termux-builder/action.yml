@@ -271,6 +271,8 @@ runs:
 
     - name: Publish the prefix environment
       shell: bash
+      env:
+        ARCH: ${{ inputs.architecture }}
       run: |
         set -euo pipefail
         ROOT=/data/data/com.termux/files/usr
@@ -336,6 +338,9 @@ runs:
         # libc expects even when its timezone data is absent from the minimal image.
         export ANDROID_ROOT=/system
         export ANDROID_DATA=/data
+        # The minimal CI system image lacks Android tzdata; a fixed POSIX UTC
+        # zone avoids repeated lookups for nonexistent GMT zone files.
+        export TZ=UTC0
         EOF
         echo "TERMUX_BUILDER_ENV=$HOME/.termux-builder-env.sh" >> "$GITHUB_ENV"
         echo "PREFIX=$ROOT" >> "$GITHUB_ENV"
