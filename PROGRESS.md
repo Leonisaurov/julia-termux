@@ -1,11 +1,33 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-12-03 UTC
+> Última actualización: 2026-12-04 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
 > qué y qué gate local cerró ese fallo. Las decisiones de build están en
 > `ARCHITECTURE.md`, las reglas operativas en `AGENTS.md` y el uso práctico en
 > `README.md`. Si discrepan, este registro es la fuente para el estado medido.
+
+---
+
+## 2026-12-04 — recortar LLVM al backend de Termux
+
+El tiempo de i686 y ARMv7 no venía de falta de CPUs o de zram. Los logs
+anteriores (`47343642377`, `47343999332`) confirman zram de 16 GiB activo y
+`-j4` en runners de 4 vCPU. Aun así, tras el timeout seguían compilando
+backends LLVM para AMDGPU, NVPTX, WebAssembly, BPF y AVR además del backend
+nativo; Julia 1.12.6 los incluye por defecto aunque Termux no ejecuta esos
+backends en el teléfono.
+
+El workflow multi-ABI ahora ofrece `termux-native` (predeterminado) para compilar
+solo `AArch64`, `ARM` o `X86` según la ABI, y `upstream-full` para conservar el
+conjunto completo de LLVM. Las cachés nuevas incluyen ese perfil. Un checkpoint
+anterior con el conjunto completo se puede restaurar como superset: CMake
+reconfigura LLVM al backend nativo y `build-package.sh -c` continúa usando los
+objetos ya compilados. Las ejecuciones activas `47440649047` (i686) y
+`47441315581` (ARMv7) no se cancelaron y no reciben cambios en medio del build;
+el perfil nuevo se aplicará al siguiente despacho. La migración de checkpoint y
+la reducción de tiempo todavía necesitan validación en Actions. `bash
+scripts/lint-workflows.sh` pasó tras el cambio; no se ha lanzado otro build.
 
 ---
 

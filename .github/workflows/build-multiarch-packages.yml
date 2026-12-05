@@ -24,6 +24,14 @@ on:
         type: boolean
         required: false
         default: false
+      llvm_target_profile:
+        description: Build only the Termux CPU backend, or retain Julia's full upstream LLVM backend set
+        type: choice
+        required: true
+        default: termux-native
+        options:
+          - termux-native
+          - upstream-full
       reuse_aarch64_run_id:
         description: Reuse the validated aarch64 Julia package artifact from this successful factory run
         type: string
@@ -68,6 +76,8 @@ jobs:
       PKG: julia
       REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '' }}
       JULIA_TERMUX_CI_HOST_FLISP: ${{ matrix.arch == 'x86_64' && '1' || '0' }}
+      LLVM_TARGET_PROFILE: ${{ inputs.llvm_target_profile || 'termux-native' }}
+      LLVM_TARGETS: ${{ inputs.llvm_target_profile == 'upstream-full' && 'upstream-default' || matrix.arch == 'aarch64' && 'AArch64' || matrix.arch == 'arm' && 'ARM' || 'X86' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -342,8 +352,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: output
-          key: julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
+          key: julia-deb-multiarch-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}
           restore-keys: |
+            julia-deb-multiarch-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
 
@@ -358,8 +369,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ~/.termux-build/julia/src
-          key: julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: julia-build-state-v2-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            julia-build-state-v2-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-
             julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-
 
       - name: Verify host Flisp boot generation before the LLVM build
@@ -403,20 +415,30 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          build_fingerprint='${{ matrix.arch }}:${{ steps.rootfs.outputs.sha256 }}:${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}:${{ steps.tp.outputs.sha }}:${{ steps.tp.outputs.repo_stamp }}'
+          base_fingerprint='${{ matrix.arch }}:${{ steps.rootfs.outputs.sha256 }}:${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}:${{ steps.tp.outputs.sha }}:${{ steps.tp.outputs.repo_stamp }}'
+          build_fingerprint="${base_fingerprint}:${LLVM_TARGET_PROFILE}:${LLVM_TARGETS}"
           resume_marker="$HOME/.termux-build/julia/src/.julia-termux-ci-resume"
           resume_build=false
-          if [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' && -s "$resume_marker" ]] && \
-             [[ "$(cat "$resume_marker")" == "$build_fingerprint" ]]; then
-            resume_build=true
-            echo "Matching checkpoint restored; termux-packages will continue with -c"
-          else
-            if [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' ]]; then
-              echo "Restored checkpoint has no matching completion marker; discard it and build cleanly"
+          if [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' && -s "$resume_marker" ]]; then
+            checkpoint_fingerprint=$(cat "$resume_marker")
+            if [[ "$checkpoint_fingerprint" == "$build_fingerprint" ]]; then
+              resume_build=true
+              echo "Matching checkpoint restored for LLVM profile $LLVM_TARGET_PROFILE ($LLVM_TARGETS)"
+            elif [[ "$checkpoint_fingerprint" == "$base_fingerprint" ]]; then
+              # Older checkpoints used Julia's full upstream backend list. It is
+              # a safe superset: CMake reconfigures LLVM to the selected profile
+              # and make -c reuses already completed objects.
+              resume_build=true
+              echo "Restored legacy full-backend checkpoint; narrowing to $LLVM_TARGETS and resuming with -c"
+            else
+              echo "Restored checkpoint fingerprint does not match; discard it and build cleanly"
               rm -rf "$HOME/.termux-build/julia/src"
             fi
-            echo "Starting a clean package build"
+          elif [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' ]]; then
+            echo "Restored checkpoint has no completion marker; discard it and build cleanly"
+            rm -rf "$HOME/.termux-build/julia/src"
           fi
+          [[ "$resume_build" == true ]] || echo "Starting a clean package build"
           runner_cpus=$(nproc)
           build_jobs=$runner_cpus
           if ! awk 'NR > 1 && $1 ~ /^\/dev\/zram[0-9]+$/ { found=1 } END { exit !found }' /proc/swaps; then
@@ -425,7 +447,16 @@ jobs:
           fi
           export TERMUX_BUILD_JOBS="$build_jobs"
           echo "TERMUX_JULIA_BUILD_JOBS=$build_jobs" >> "$GITHUB_ENV"
+          echo "TERMUX_JULIA_LLVM_TARGET_PROFILE=$LLVM_TARGET_PROFILE" >> "$GITHUB_ENV"
+          echo "TERMUX_JULIA_LLVM_TARGETS=$LLVM_TARGETS" >> "$GITHUB_ENV"
           echo "Using $TERMUX_BUILD_JOBS compile jobs on a $runner_cpus-vCPU runner"
+          if [[ "$LLVM_TARGET_PROFILE" == termux-native ]]; then
+            export MAKEFLAGS="LLVM_TARGETS=$LLVM_TARGETS"
+            echo "Limiting LLVM to this Termux CPU backend: $LLVM_TARGETS"
+          else
+            unset MAKEFLAGS
+            echo "Keeping Julia's upstream full LLVM backend set"
+          fi
           . "$TERMUX_BUILDER_ENV"
           case "$ARCH" in
             arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;
@@ -466,7 +497,7 @@ jobs:
         continue-on-error: true
         with:
           path: ~/.termux-build/julia/src
-          key: julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: julia-build-state-v2-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify the executable package and run Julia plus BLAS
         if: ${{ !inputs.gate_only }}
@@ -591,6 +622,8 @@ jobs:
             elif [[ -n "${TERMUX_JULIA_BUILD_JOBS:-}" ]]; then
               printf 'package_source=termux_build_package.sh\n'
               printf 'compile_jobs=%s\n' "$TERMUX_JULIA_BUILD_JOBS"
+              printf 'llvm_target_profile=%s\n' "$TERMUX_JULIA_LLVM_TARGET_PROFILE"
+              printf 'llvm_targets=%s\n' "$TERMUX_JULIA_LLVM_TARGETS"
               printf 'package_source_commit=%s\n' "$GITHUB_SHA"
               printf 'termux_packages_commit=%s\n' "$TERMUX_PACKAGES_COMMIT"
             else
@@ -613,7 +646,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: output
-          key: julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}
+          key: julia-deb-multiarch-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}
 
       - name: Upload this ABI's executable packages
         if: ${{ !inputs.gate_only }}
