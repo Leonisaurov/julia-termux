@@ -27,8 +27,10 @@ ARMv7 va al runner ARM64 e i686 al runner x86_64. El perfil `qemu` conserva la
 ruta anterior como alternativa. Se separaron las cachés de paquetes `.deb` por
 perfil; los builds QEMU que ya estaban corriendo no se cancelaron ni se
 modificaron. Los builds completos nativos recién iniciados medirán la ganancia
-real y aún deben producir paquetes y pasar sus smokes antes de declarar esas
-ABI soportadas.
+real: `47483391060` (ARMv7) y `47483391075` (i686), usando los rootfs que ya
+pasaron `gate_only`. Siguen activos; los builds QEMU `47472890401` (ARMv7) y
+`47472880420` (i686) también siguen activos sin cambios. Ningún paquete de esas
+ABI se declara soportado hasta que el build completo y sus smokes pasen.
 
 ---
 
