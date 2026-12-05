@@ -51,7 +51,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: julia-multiarch-packages-${{ github.ref }}-${{ inputs.architecture || 'all' }}
+  group: julia-multiarch-packages-${{ github.ref }}-${{ inputs.architecture || 'all' }}-${{ inputs.execution_profile || 'native' }}
   cancel-in-progress: false
 
 jobs:
