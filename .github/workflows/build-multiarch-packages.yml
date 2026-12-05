@@ -390,8 +390,12 @@ jobs:
       # outlive one hosted-runner window; a matching tree can continue with the
       # supported termux-packages `-c` mode. Skip this large restore if a verified
       # package already exists.
-      # The two exact legacy keys migrate the completed LLVM work from run 47472890401
-      # (ARMv7) and 47472880420 (i686); the build step validates their markers.
+      # The two exact legacy keys migrate LLVM work from runs 47472890401 (ARMv7)
+      # and 47472880420 (i686). Termux-packages advanced afterward, but comparison
+      # of each saved revision to f1a82df showed changes only in unrelated package
+      # recipes; the current Julia build dependency closures contain none of them.
+      # Pin the current repo and Packages-index stamps below. Any newer snapshot
+      # falls back to a clean build until its compatibility is reviewed.
       - name: Restore an ABI-matched in-progress Julia build
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         id: build-state
@@ -466,7 +470,10 @@ jobs:
             elif [[ "$ARCH" == arm && "$restored_state_key" == julia-build-state-v2-arm-38806dad81d10f3db14d65f98252c942adf8aa7d9aebeb4bc7393e56b12c89df-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-466b3d4c3d311edc675de0514b91ce78f4334d09-ac04a250c4897810-termux-native-ARM-47472890401-1 && \
                   "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
                   "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
-                  "$marker_tp_sha" == '${{ steps.tp.outputs.sha }}' && "$marker_repo_stamp" == '${{ steps.tp.outputs.repo_stamp }}' && \
+                  "$marker_tp_sha" == 466b3d4c3d311edc675de0514b91ce78f4334d09 && \
+                  "$marker_repo_stamp" == ac04a250c4897810 && \
+                  '${{ steps.tp.outputs.sha }}' == f1a82df22a199347de0b505a9cfa1b664fa9b7a1 && \
+                  '${{ steps.tp.outputs.repo_stamp }}' == 529e36b4a09e5b55 && \
                   "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
               # This exact old key is the ARMv7 QEMU timeout on commit 230046d.
               # Only the new processor_arm.cpp patch is applied before make -c.
@@ -482,7 +489,10 @@ jobs:
             elif [[ "$ARCH" == i686 && "$restored_state_key" == julia-build-state-v2-i686-cc86cdea53a9d314b6bbd768e2a0a26ad8f344bc2542193aae756ebf38397ee9-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-439e7e22d204baa62dc7f17abad7cf88f1ec54ea-564c5f1cea90c564-termux-native-X86-47472880420-1 && \
                   "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
                   "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
-                  "$marker_tp_sha" == '${{ steps.tp.outputs.sha }}' && "$marker_repo_stamp" == '${{ steps.tp.outputs.repo_stamp }}' && \
+                  "$marker_tp_sha" == 439e7e22d204baa62dc7f17abad7cf88f1ec54ea && \
+                  "$marker_repo_stamp" == 564c5f1cea90c564 && \
+                  '${{ steps.tp.outputs.sha }}' == f1a82df22a199347de0b505a9cfa1b664fa9b7a1 && \
+                  '${{ steps.tp.outputs.repo_stamp }}' == 2a8058db58073894 && \
                   "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
               # This exact old key is the i686 QEMU timeout on commit 230046d.
               # Only the new trampoline patch is applied before make -c.

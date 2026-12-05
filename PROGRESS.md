@@ -40,16 +40,29 @@ Los cuatro intentos completos de esta ronda terminaron:
   5 h 30 min durante LLVM, sin producir paquetes. Ambos checkpoints se
   guardaron correctamente en Actions.
 
-Correcciones preparadas para la siguiente ronda: parchear el chequeo ARM32 de
-CPU y usar el modo PIC de Julia para los trampolines i686; enrutar Perl y Flisp
-de i686 a herramientas nativas del host, igual que ya se hacía en x86_64. El
-workflow recupera únicamente los dos checkpoints QEMU conocidos, valida ABI,
-rootfs, fuentes y backend contra sus marcadores, aplica el parche incremental y
-fuerza recompilar el objeto afectado. Así se conserva el trabajo de LLVM ya
-hecho. Los parches nuevos aplican al tarball Julia 1.12.6; el lint YAML/shell y
-la comprobación de las cuatro configuraciones Termux pasaron localmente. Falta
-repetir `gate_only` y completar los builds/smokes; esas dos ABI siguen sin
-declararse soportadas.
+Correcciones aplicadas en `eee3b829`: parchear el chequeo ARM32 de CPU y usar el
+modo PIC de Julia para los trampolines i686; enrutar Perl y Flisp de i686 a
+herramientas nativas del host, igual que ya se hacía en x86_64. Los parches
+aplican al tarball Julia 1.12.6; el lint YAML/shell y la configuración de las
+cuatro ABI pasaron localmente.
+
+Evidencia posterior al cambio:
+
+- `47551616315`: gate ARMv7 en modo nativo, `GATE: PASS`; no compiló Julia.
+- `47552191539`: gate i686 en modo nativo, `GATE: PASS`; no compiló Julia.
+- `47551166627`: gate de las cuatro ABI; ARMv7, i686 y x86_64 subieron sus
+  rootfs. El preflight ARM64 falló antes del gate porque el fixture mínimo de
+  `ci/probe-rootfs` no contiene `system/usr/share/zoneinfo/tzdata`.
+- `47551155736`: la candidata de cachés r10 terminó en `success` y subió el
+  artefacto `julia-termux-factory-r10` (475 MB).
+
+Los gates no son builds completos y no demuestran aún que los .deb de ARMv7 e
+i686 se generen. La siguiente ronda debe usar los rootfs válidos de
+`47551166627` y reanudar los checkpoints QEMU. Para permitir esa migración con
+seguridad, el workflow fija el par exacto del repositorio/índice Termux actual;
+se compararon los commits y la clausura transitiva de Julia y los archivos
+cambiados no contienen paquetes de esa clausura. Si cambia ese snapshot, se
+rechaza la caché hasta revisar de nuevo la compatibilidad.
 
 ---
 
