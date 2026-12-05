@@ -22,15 +22,34 @@ de 32 bits:
 - `47482679326`: i686 en `ubuntu-24.04`. Bash, `dpkg` y `/bin/sh` corrieron
   nativamente; `gate_only` terminó con `GATE: PASS`, también sin compilar.
 
-El workflow ahora usa ejecución nativa por defecto para las dos ABI de 32 bits:
+El workflow usa ejecución nativa por defecto para las dos ABI de 32 bits:
 ARMv7 va al runner ARM64 e i686 al runner x86_64. El perfil `qemu` conserva la
-ruta anterior como alternativa. Se separaron las cachés de paquetes `.deb` por
-perfil; los builds QEMU que ya estaban corriendo no se cancelaron ni se
-modificaron. Los builds completos nativos recién iniciados medirán la ganancia
-real: `47483391060` (ARMv7) y `47483391075` (i686), usando los rootfs que ya
-pasaron `gate_only`. Siguen activos; los builds QEMU `47472890401` (ARMv7) y
-`47472880420` (i686) también siguen activos sin cambios. Ningún paquete de esas
-ABI se declara soportado hasta que el build completo y sus smokes pasen.
+ruta anterior. Las pruebas `gate_only` (`47482335706` ARMv7 y `47482679326`
+i686) validaron Bash, `dpkg`, `/bin/sh` y la receta en los kernels compatibles;
+no compilaron Julia ni LLVM.
+
+Los cuatro intentos completos de esta ronda terminaron:
+
+- Nativos `47483391060` (ARMv7) y `47483391075` (i686): ambos llegaron a la
+  compilación del runtime Julia después de LLVM. ARMv7 falló en
+  `src/processor_arm.cpp`: Julia 1.12.6 referencia `fp16fml`, `fullfp16` y
+  `vfp4sp`, ausentes de su tabla ARM32 `features_aarch32.h`. i686 tuvo dos
+  fallos independientes: Perl y Flisp Bionic dieron SIGSEGV al generar código,
+  y `libjulia.so` rechazó relocaciones absolutas `R_386_32` de los trampolines.
+- QEMU `47472890401` (ARMv7) y `47472880420` (i686): agotaron el límite de
+  5 h 30 min durante LLVM, sin producir paquetes. Ambos checkpoints se
+  guardaron correctamente en Actions.
+
+Correcciones preparadas para la siguiente ronda: parchear el chequeo ARM32 de
+CPU y usar el modo PIC de Julia para los trampolines i686; enrutar Perl y Flisp
+de i686 a herramientas nativas del host, igual que ya se hacía en x86_64. El
+workflow recupera únicamente los dos checkpoints QEMU conocidos, valida ABI,
+rootfs, fuentes y backend contra sus marcadores, aplica el parche incremental y
+fuerza recompilar el objeto afectado. Así se conserva el trabajo de LLVM ya
+hecho. Los parches nuevos aplican al tarball Julia 1.12.6; el lint YAML/shell y
+la comprobación de las cuatro configuraciones Termux pasaron localmente. Falta
+repetir `gate_only` y completar los builds/smokes; esas dos ABI siguen sin
+declararse soportadas.
 
 ---
 

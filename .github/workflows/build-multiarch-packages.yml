@@ -84,7 +84,7 @@ jobs:
       RECIPE: packages/julia/build.sh
       PKG: julia
       REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '' }}
-      JULIA_TERMUX_CI_HOST_FLISP: ${{ matrix.arch == 'x86_64' && '1' || '0' }}
+      JULIA_TERMUX_CI_HOST_FLISP: ${{ (matrix.arch == 'x86_64' || matrix.arch == 'i686') && '1' || '0' }}
       LLVM_TARGET_PROFILE: ${{ inputs.llvm_target_profile || 'termux-native' }}
       LLVM_TARGETS: ${{ inputs.llvm_target_profile == 'upstream-full' && 'upstream-default' || matrix.arch == 'aarch64' && 'AArch64' || matrix.arch == 'arm' && 'ARM' || 'X86' }}
       EXECUTION_PROFILE: ${{ inputs.execution_profile || 'native' }}
@@ -177,8 +177,8 @@ jobs:
           recipe: ${{ env.RECIPE }}
           packages: bsdtar
 
-      - name: Install host development libraries for x86_64 Flisp
-        if: matrix.arch == 'x86_64'
+      - name: Install host development libraries for x86 Flisp
+        if: ${{ matrix.arch == 'x86_64' || matrix.arch == 'i686' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -215,7 +215,7 @@ jobs:
           # Bionic sed crashes under libtermux-exec on x86 runners. Keep the host
           # curl out of Bionic processes; it is reached through the loopback proxy.
           install_host_wrapper sed
-          if [ "$ARCH" = x86_64 ]; then
+          if [ "$ARCH" = x86_64 ] || [ "$ARCH" = i686 ]; then
             # Native Bionic Perl segfaults on the Ubuntu x86_64 runner, even with
             # libtermux-exec unloaded. Julia's build only needs host Perl for
             # generated headers, so route those invocations to runner Perl.
@@ -227,7 +227,7 @@ jobs:
             python3 -c 'import platform; print("Build helper Python:", platform.system(), platform.machine(), platform.python_version())'
           fi
           sed --version | head -n 1
-          if [ "$ARCH" = x86_64 ]; then
+          if [ "$ARCH" = x86_64 ] || [ "$ARCH" = i686 ]; then
             "$PREFIX/bin/perl" -e 'print "PASS host Perl wrapper\n"'
           fi
 
@@ -390,6 +390,8 @@ jobs:
       # outlive one hosted-runner window; a matching tree can continue with the
       # supported termux-packages `-c` mode. Skip this large restore if a verified
       # package already exists.
+      # The two exact legacy keys migrate the completed LLVM work from run 47472890401
+      # (ARMv7) and 47472880420 (i686); the build step validates their markers.
       - name: Restore an ABI-matched in-progress Julia build
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         id: build-state
@@ -400,9 +402,11 @@ jobs:
           restore-keys: |
             julia-build-state-v2-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-
             julia-build-state-v1-${{ matrix.arch }}-${{ steps.rootfs.outputs.sha256 }}-${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-
+            julia-build-state-v2-arm-38806dad81d10f3db14d65f98252c942adf8aa7d9aebeb4bc7393e56b12c89df-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-466b3d4c3d311edc675de0514b91ce78f4334d09-ac04a250c4897810-termux-native-ARM-47472890401-1
+            julia-build-state-v2-i686-cc86cdea53a9d314b6bbd768e2a0a26ad8f344bc2542193aae756ebf38397ee9-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-439e7e22d204baa62dc7f17abad7cf88f1ec54ea-564c5f1cea90c564-termux-native-X86-47472880420-1
 
       - name: Verify host Flisp boot generation before the LLVM build
-        if: ${{ matrix.arch == 'x86_64' && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ (matrix.arch == 'x86_64' || matrix.arch == 'i686') && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         shell: bash
         run: bash packages/julia/ci-host-flisp-smoke.sh
 
@@ -445,9 +449,11 @@ jobs:
           base_fingerprint='${{ matrix.arch }}:${{ steps.rootfs.outputs.sha256 }}:${{ hashFiles('packages/julia/**', '.github/actions/termux-builder/action.yml', '.github/scripts/termux-closure-resolver.py', '.github/scripts/termux-connect-proxy.py') }}:${{ steps.tp.outputs.sha }}:${{ steps.tp.outputs.repo_stamp }}'
           build_fingerprint="${base_fingerprint}:${LLVM_TARGET_PROFILE}:${LLVM_TARGETS}"
           resume_marker="$HOME/.termux-build/julia/src/.julia-termux-ci-resume"
+          restored_state_key='${{ steps.build-state.outputs.cache-matched-key }}'
           resume_build=false
           if [[ -n '${{ steps.build-state.outputs.cache-matched-key }}' && -s "$resume_marker" ]]; then
             checkpoint_fingerprint=$(cat "$resume_marker")
+            IFS=: read -r marker_arch marker_rootfs marker_inputs_hash marker_tp_sha marker_repo_stamp marker_llvm_profile marker_llvm_targets <<< "$checkpoint_fingerprint"
             if [[ "$checkpoint_fingerprint" == "$build_fingerprint" ]]; then
               resume_build=true
               echo "Matching checkpoint restored for LLVM profile $LLVM_TARGET_PROFILE ($LLVM_TARGETS)"
@@ -457,6 +463,39 @@ jobs:
               # and make -c reuses already completed objects.
               resume_build=true
               echo "Restored legacy full-backend checkpoint; narrowing to $LLVM_TARGETS and resuming with -c"
+            elif [[ "$ARCH" == arm && "$restored_state_key" == julia-build-state-v2-arm-38806dad81d10f3db14d65f98252c942adf8aa7d9aebeb4bc7393e56b12c89df-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-466b3d4c3d311edc675de0514b91ce78f4334d09-ac04a250c4897810-termux-native-ARM-47472890401-1 && \
+                  "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
+                  "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
+                  "$marker_tp_sha" == '${{ steps.tp.outputs.sha }}' && "$marker_repo_stamp" == '${{ steps.tp.outputs.repo_stamp }}' && \
+                  "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
+              # This exact old key is the ARMv7 QEMU timeout on commit 230046d.
+              # Only the new processor_arm.cpp patch is applied before make -c.
+              patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
+                < "$GITHUB_WORKSPACE/packages/julia/src-processor_arm.cpp.patch" || {
+                  echo "Could not apply the ARM32 fix to the saved Julia checkpoint" >&2
+                  exit 2
+                }
+              rm -f "$HOME/.termux-build/julia/src/src/processor.o" "$HOME/.termux-build/julia/src/src/processor.dbg.obj"
+              printf '%s\n' "$build_fingerprint" > "$resume_marker"
+              resume_build=true
+              echo "Migrated the saved ARMv7 checkpoint; reusing its LLVM work and applying the ARM32 fix"
+            elif [[ "$ARCH" == i686 && "$restored_state_key" == julia-build-state-v2-i686-cc86cdea53a9d314b6bbd768e2a0a26ad8f344bc2542193aae756ebf38397ee9-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-439e7e22d204baa62dc7f17abad7cf88f1ec54ea-564c5f1cea90c564-termux-native-X86-47472880420-1 && \
+                  "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
+                  "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
+                  "$marker_tp_sha" == '${{ steps.tp.outputs.sha }}' && "$marker_repo_stamp" == '${{ steps.tp.outputs.repo_stamp }}' && \
+                  "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
+              # This exact old key is the i686 QEMU timeout on commit 230046d.
+              # Only the new trampoline patch is applied before make -c.
+              patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
+                < "$GITHUB_WORKSPACE/packages/julia/cli-trampolines_i686.S.patch" || {
+                  echo "Could not apply the i686 PIC fix to the saved Julia checkpoint" >&2
+                  exit 2
+                }
+              rm -f "$HOME/.termux-build/julia/src/cli/loader_trampolines.o" \
+                "$HOME/.termux-build/julia/src/cli/loader_trampolines.dbg.obj"
+              printf '%s\n' "$build_fingerprint" > "$resume_marker"
+              resume_build=true
+              echo "Migrated the saved i686 checkpoint; reusing its LLVM work and applying the PIC trampoline fix"
             else
               echo "Restored checkpoint fingerprint does not match; discard it and build cleanly"
               rm -rf "$HOME/.termux-build/julia/src"

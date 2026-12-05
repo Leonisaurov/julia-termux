@@ -1,0 +1,16 @@
+# Julia's default i686 trampolines use absolute R_386_32 relocations.
+# Bionic's linker rejects them in libjulia.so, so use the PC-relative PIC form.
+--- a/cli/trampolines/trampolines_i686.S
++++ b/cli/trampolines/trampolines_i686.S
+@@ -11,7 +11,11 @@
+ // reason, this may be worthwhile.
+ // This is not relevant on Windows (though it is valid there), since it always uses
+ // DT_TEXTREL anyways, and does not support this notion of PIC.
++#if defined(_OS_ANDROID_)
++#define USE_PC32 1
++#else
+ #define USE_PC32 0
++#endif
+ 
+ #if USE_PC32
+ .cfi_startproc

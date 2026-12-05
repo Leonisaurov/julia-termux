@@ -30,12 +30,13 @@ arquitectura.
 - `build-package.sh` activa su rama on-device porque el action crea
   `/system/bin/app_process` (`action.yml:51-52`). El compilador del paquete y
   LLVM siguen siendo el clang/LLVM de Termux para el ABI Bionic de destino.
-- El job experimental `x86_64` ejecuta herramientas Bionic en un runner Ubuntu.
-  Las pruebas mostraron que Perl y `flisp` Bionic se caen allí antes de generar
-  Julia. Solo esos generadores usan Perl y `flisp` nativos del host; el job
-  selecciona `USE_CROSS_FLISP` para el generador, verifica que produzca
-  `julia_flisp.boot` antes de compilar LLVM y no instala esos ejecutables en el
-  paquete. Esto no cambia el compilador ni la ABI del runtime de destino.
+- Los jobs experimentales `x86_64` e `i686` ejecutan herramientas Bionic en un
+  runner Ubuntu x86_64. Las pruebas mostraron que Perl y `flisp` Bionic se caen
+  allí antes de generar Julia. Solo esos generadores usan Perl y `flisp`
+  nativos del host; el job selecciona `USE_CROSS_FLISP` para el generador,
+  verifica que produzca `julia_flisp.boot` antes de compilar LLVM y no instala
+  esos ejecutables en el paquete. Esto no cambia el compilador ni la ABI del
+  runtime de destino.
 - No reutilices el builder Docker/cross-LLVM de x86_64 que terminaba en
   `llvm-min-tblgen: Exec format error`. Sus ficheros (`scripts/Dockerfile`,
   `scripts/run-docker.sh`, `scripts/build-deps-docker.sh`,

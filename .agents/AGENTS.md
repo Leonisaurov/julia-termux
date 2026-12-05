@@ -12,8 +12,9 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
   hasta compilar y pasar smoke en cada arquitectura. No hagas precompilación
   pesada de Julia en el dispositivo.
 - El workflow experimental por ABI puede usar Perl/Flisp del host Ubuntu como
-  generadores cuando el runner no puede ejecutar sus equivalentes Bionic. Eso
-  no habilita cross-compilar Julia o LLVM ni cambia el ABI Bionic del paquete.
+  generadores cuando el runner x86_64 no puede ejecutar sus equivalentes Bionic
+  para `i686` y `x86_64`. Eso no habilita cross-compilar Julia o LLVM ni cambia
+  el ABI Bionic del paquete.
 - El workflow multi-ABI guarda un checkpoint solo cuando un build expira por
   timeout. Reutiliza exclusivamente el árbol `src` si coincide la huella de ABI,
   rootfs, receta, helpers, commit de termux-packages e índice Termux; continúa

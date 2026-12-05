@@ -1,0 +1,48 @@
+# ARM32 lacks the AArch64 FP16 feature bits in features_aarch32.h. Retain
+# FP16 CPU multiversioning on AArch64. VFPv4 is the ARM Linux HWCAP bit used
+# for 32-bit FMA; Julia's AArch32 feature table has no separate vfp4sp entry.
+--- a/src/processor_arm.cpp
++++ b/src/processor_arm.cpp
+@@ -1696,6 +1696,7 @@
+         auto &features0 = jit_targets[t.base].en.features;
+         // Always clone when code checks CPU features
+         t.en.flags |= JL_TARGET_CLONE_CPU;
++#ifdef _CPU_AARCH64_
+         static constexpr uint32_t clone_fp16[] = {Feature::fp16fml,Feature::fullfp16};
+         for (auto fe: clone_fp16) {
+             if (!test_nbit(features0, fe) && test_nbit(t.en.features, fe)) {
+@@ -1703,6 +1704,7 @@
+                 break;
+             }
+         }
++#endif
+         // The most useful one in general...
+         t.en.flags |= JL_TARGET_CLONE_LOOP;
+ #ifdef _CPU_ARM_
+@@ -1881,9 +1883,7 @@
+ #else
+     TargetData<feature_sz> target = jit_targets.front();
+     FeatureList<feature_sz> features = target.en.features;
+-    if (bits == 32 && test_nbit(features, Feature::vfp4sp))
+-        return jl_true;
+-    else if ((bits == 64 || bits == 32) && test_nbit(features, Feature::vfp4))
++    if ((bits == 64 || bits == 32) && test_nbit(features, Feature::vfp4))
+         return jl_true;
+     else
+         return jl_false;
+@@ -1960,6 +1960,7 @@
+         auto &features0 = image_targets[t.base].en.features;
+         // Always clone when code checks CPU features
+         t.en.flags |= JL_TARGET_CLONE_CPU;
++#ifdef _CPU_AARCH64_
+         static constexpr uint32_t clone_fp16[] = {Feature::fp16fml,Feature::fullfp16};
+         for (auto fe: clone_fp16) {
+             if (!test_nbit(features0, fe) && test_nbit(t.en.features, fe)) {
+@@ -1967,6 +1968,7 @@
+                 break;
+             }
+         }
++#endif
+         // The most useful one in general...
+         t.en.flags |= JL_TARGET_CLONE_LOOP;
+ #ifdef _CPU_ARM_
