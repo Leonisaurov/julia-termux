@@ -1,11 +1,34 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-12-04 UTC
+> Última actualización: 2026-12-05 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
 > qué y qué gate local cerró ese fallo. Las decisiones de build están en
 > `ARCHITECTURE.md`, las reglas operativas en `AGENTS.md` y el uso práctico en
 > `README.md`. Si discrepan, este registro es la fuente para el estado medido.
+
+---
+
+## 2026-12-05 — ejecución nativa para ARMv7 e i686
+
+El cuello de botella principal era ejecutar cada herramienta Bionic bajo
+QEMU user-mode durante la compilación. Dos pruebas de bajo costo confirmaron que
+los kernels Linux hosted compatibles pueden ejecutar directamente el userland
+de 32 bits:
+
+- `47482335706`: ARMv7 en `ubuntu-24.04-arm`. El preflight validó Bash y `dpkg`
+  nativos; `gate_only` validó `/bin/sh` y la receta completa (`GATE: PASS`) en
+  1m48s, sin compilar Julia ni LLVM.
+- `47482679326`: i686 en `ubuntu-24.04`. Bash, `dpkg` y `/bin/sh` corrieron
+  nativamente; `gate_only` terminó con `GATE: PASS`, también sin compilar.
+
+El workflow ahora usa ejecución nativa por defecto para las dos ABI de 32 bits:
+ARMv7 va al runner ARM64 e i686 al runner x86_64. El perfil `qemu` conserva la
+ruta anterior como alternativa. Se separaron las cachés de paquetes `.deb` por
+perfil; los builds QEMU que ya estaban corriendo no se cancelaron ni se
+modificaron. Los builds completos nativos recién iniciados medirán la ganancia
+real y aún deben producir paquetes y pasar sus smokes antes de declarar esas
+ABI soportadas.
 
 ---
 

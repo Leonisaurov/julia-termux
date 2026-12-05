@@ -378,8 +378,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: output
-          key: julia-deb-multiarch-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}
+          key: julia-deb-multiarch-v3-${{ matrix.arch }}-${{ env.EXECUTION_PROFILE }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}
           restore-keys: |
+            julia-deb-multiarch-v3-${{ matrix.arch }}-${{ env.EXECUTION_PROFILE }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-
             julia-deb-multiarch-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}-
             julia-deb-multiarch-v1-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
             julia-deb-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-
@@ -678,7 +679,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: output
-          key: julia-deb-multiarch-v2-${{ matrix.arch }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}
+          key: julia-deb-multiarch-v3-${{ matrix.arch }}-${{ env.EXECUTION_PROFILE }}-${{ hashFiles('packages/julia/**') }}-${{ steps.tp.outputs.sha }}-${{ steps.tp.outputs.repo_stamp }}-${{ env.LLVM_TARGET_PROFILE }}-${{ env.LLVM_TARGETS }}
 
       - name: Upload this ABI's executable packages
         if: ${{ !inputs.gate_only }}
