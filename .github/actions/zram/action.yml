@@ -23,12 +23,18 @@ runs:
         set -euo pipefail
         full_kernel_version="$(uname -r)"
         architecture="$(uname -m)"
+        case "$architecture" in
+          x86_64) kbuild_arch=x86 ;;
+          aarch64) kbuild_arch=arm64 ;;
+          *) echo "unsupported runner architecture for zram: $architecture" >&2; exit 2 ;;
+        esac
         kernel_version="$(printf '%s\n' "$full_kernel_version" | grep -o '^[0-9.]*')"
         tar_kernel_version="${kernel_version%\.0}"
         test -n "$kernel_version"
         {
           echo "full=$full_kernel_version"
           echo "architecture=$architecture"
+          echo "kbuild_arch=$kbuild_arch"
           echo "version=$kernel_version"
           echo "tar=$tar_kernel_version"
           echo "modules=/lib/modules/$full_kernel_version"
@@ -47,6 +53,7 @@ runs:
       env:
         KERNEL_VERSION: ${{ steps.kernel.outputs.version }}
         TAR_KERNEL_VERSION: ${{ steps.kernel.outputs.tar }}
+        KBUILD_ARCH: ${{ steps.kernel.outputs.kbuild_arch }}
         MODULES_DIR: ${{ steps.kernel.outputs.modules }}
       run: |
         set -euo pipefail
@@ -61,7 +68,9 @@ runs:
         gpg --verify "linux-${TAR_KERNEL_VERSION}.tar.sign"
         tar -xf "linux-${TAR_KERNEL_VERSION}.tar"
         cd "linux-${TAR_KERNEL_VERSION}/drivers/block/zram"
-        make -C "$MODULES_DIR/build" M="$PWD" -j"$(nproc)"
+        # The caller's ARCH is the Termux target (for example, arm). Override it
+        # with the hosted kernel's Kbuild architecture (arm64 or x86).
+        make -C "$MODULES_DIR/build" ARCH="$KBUILD_ARCH" M="$PWD" -j"$(nproc)"
         zstd -q -f zram.ko -o "$GITHUB_WORKSPACE/.github/actions/zram/zram.ko.zst"
 
     - name: Enable zram module

@@ -542,7 +542,9 @@ jobs:
             esac
           fi
           cd "$RUNNER_TEMP/tp"
-          mkdir -p "$GITHUB_WORKSPACE/output"
+          # build-package.sh writes timestamps under this directory. It is not
+          # part of the cached source tree, so recreate it before resuming -c.
+          mkdir -p "$HOME/.termux-build/$PKG/tmp" "$GITHUB_WORKSPACE/output"
           continue_option=
           if [[ "$resume_build" == true ]]; then continue_option=-c; fi
           echo "resumed=$resume_build" >> "$GITHUB_OUTPUT"

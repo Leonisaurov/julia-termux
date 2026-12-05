@@ -55,14 +55,20 @@ Evidencia posterior al cambio:
   `ci/probe-rootfs` no contiene `system/usr/share/zoneinfo/tzdata`.
 - `47551155736`: la candidata de cachés r10 terminó en `success` y subió el
   artefacto `julia-termux-factory-r10` (475 MB).
+- `47553935075`: el build completo ARMv7 restauró y migró el checkpoint; se
+  detuvo antes de compilar porque faltaba crear
+  `~/.termux-build/julia/tmp`. El paso de zram también heredó `ARCH=arm` y trató
+  de compilar el módulo del kernel ARM64 como ARM32.
+- `47553935105`: build completo i686, todavía en ejecución al registrar esto.
 
 Los gates no son builds completos y no demuestran aún que los .deb de ARMv7 e
-i686 se generen. La siguiente ronda debe usar los rootfs válidos de
-`47551166627` y reanudar los checkpoints QEMU. Para permitir esa migración con
-seguridad, el workflow fija el par exacto del repositorio/índice Termux actual;
-se compararon los commits y la clausura transitiva de Julia y los archivos
-cambiados no contienen paquetes de esa clausura. Si cambia ese snapshot, se
-rechaza la caché hasta revisar de nuevo la compatibilidad.
+i686 se generen. La siguiente ejecución crea el directorio de marcas antes de
+reanudar y compila zram para la arquitectura real del kernel (ARM64 o x86_64),
+independientemente de `ARCH` de Termux. Para migrar checkpoints, el workflow
+fija el par exacto del repositorio/índice Termux actual; se compararon los
+commits y la clausura transitiva de Julia y los archivos cambiados no contienen
+paquetes de esa clausura. Si cambia ese snapshot, se rechaza la caché hasta
+revisar de nuevo la compatibilidad.
 
 ---
 
