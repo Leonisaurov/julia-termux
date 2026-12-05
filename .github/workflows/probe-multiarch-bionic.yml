@@ -8,6 +8,11 @@ on:
         type: string
         required: false
         default: all
+      probe_arm32_on_arm64:
+        description: Run the ARMv7 Bionic probe on a native ARM64 runner to test whether QEMU can be removed
+        type: boolean
+        required: false
+        default: false
   workflow_dispatch:
     inputs:
       architecture:
@@ -21,6 +26,11 @@ on:
           - arm
           - i686
           - x86_64
+      probe_arm32_on_arm64:
+        description: Test ARMv7 Bionic directly on an ARM64 runner (no Julia build)
+        type: boolean
+        required: false
+        default: false
   push:
     branches: [codex/bionic-artifacts-20261130]
     paths:
@@ -38,8 +48,9 @@ jobs:
   bionic-userland-qemu:
     name: Termux ${{ matrix.arch }} Bionic userland
     # Android ARMv7 requires the 32-bit personality call that hosted ARM64
-    # kernels reject, so probe it under bounded QEMU on the x86_64 runner.
-    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    # kernels may reject. The opt-in probe tests that directly before we commit
+    # to the x86_64/QEMU path for an expensive Julia build.
+    runs-on: ${{ (matrix.arch == 'aarch64' || (inputs.probe_arm32_on_arm64 && matrix.arch == 'arm')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
