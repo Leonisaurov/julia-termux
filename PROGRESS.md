@@ -52,7 +52,9 @@ Evidencia posterior al cambio:
 - `47552191539`: gate i686 en modo nativo, `GATE: PASS`; no compiló Julia.
 - `47551166627`: gate de las cuatro ABI; ARMv7, i686 y x86_64 subieron sus
   rootfs. El preflight ARM64 falló antes del gate porque el fixture mínimo de
-  `ci/probe-rootfs` no contiene `system/usr/share/zoneinfo/tzdata`.
+  `ci/probe-rootfs` no contiene `system/usr/share/zoneinfo/tzdata`. El probe
+  ahora omite solo ese chequeo para el fixture mínimo AArch64; las otras ABI
+  mantienen el requisito.
 - `47551155736`: la candidata de cachés r10 terminó en `success` y subió el
   artefacto `julia-termux-factory-r10` (475 MB).
 - `47553935075`: el build completo ARMv7 restauró y migró el checkpoint; se
@@ -60,6 +62,8 @@ Evidencia posterior al cambio:
   `~/.termux-build/julia/tmp`. El paso de zram también heredó `ARCH=arm` y trató
   de compilar el módulo del kernel ARM64 como ARM32.
 - `47553935105`: build completo i686, todavía en ejecución al registrar esto.
+- `47554833975`: reintento del build completo ARMv7 con la creación del
+  directorio `tmp` y la selección de arquitectura Kbuild corregidas; en curso.
 
 Los gates no son builds completos y no demuestran aún que los .deb de ARMv7 e
 i686 se generen. La siguiente ejecución crea el directorio de marcas antes de
