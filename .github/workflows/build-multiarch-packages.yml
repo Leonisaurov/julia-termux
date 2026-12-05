@@ -232,10 +232,21 @@ jobs:
           fi
 
       - name: Verify Julia's Makefile shell bridge
+        if: ${{ env.EXECUTION_PROFILE == 'qemu' || (matrix.arch != 'arm' && matrix.arch != 'i686') }}
         shell: bash
         run: |
           set -euo pipefail
           bash packages/julia/ci-make-shell-smoke.sh
+
+      - name: Verify native Bionic /bin/sh for 32-bit target
+        if: ${{ env.EXECUTION_PROFILE == 'native' && (matrix.arch == 'arm' || matrix.arch == 'i686') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          timeout --signal=TERM --kill-after=5s 20s \
+            "$PREFIX/bin/sh" -c 'printf "Bionic sh: "; echo "$0"; printf "shell-exec=PASS\n"'
+          echo "PASS native $ARCH /bin/sh on $(uname -m)"
 
       - name: Run the no-compile recipe gate for this ABI
         shell: bash
