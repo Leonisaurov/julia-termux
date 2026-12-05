@@ -293,7 +293,9 @@ runs:
           i686) host_qemu=qemu-i386-static ;;
           *) host_qemu= ;;
         esac
-        if [ -n "$host_qemu" ]; then
+        # Native 32-bit runners deliberately skip qemu-user-static. Keep the
+        # wrapper optional; the action's callers select it only in QEMU mode.
+        if [ -n "$host_qemu" ] && command -v "$host_qemu" >/dev/null 2>&1; then
           cp "$(command -v "$host_qemu")" "$HOSTBIN/$host_qemu"
         fi
         "$HOSTBIN/curl" --version | head -1
