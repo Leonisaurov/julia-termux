@@ -144,11 +144,11 @@ jobs:
               "$prefix/bin/dpkg" --print-architecture)
             if [ "$actual_arch" = "$ARCH" ]; then
               sed -n '1p' "$RUNNER_TEMP/native-bash.txt"
-              echo "native=pass host=$(uname -m) dpkg=$actual_arch" > "$status"
+              echo "native=pass host=$(uname -m) dpkg=$actual_arch" | tee "$status"
               exit 0
             fi
           fi
-          echo "native=unavailable host=$(uname -m)" > "$status"
+          echo "native=unavailable host=$(uname -m)" | tee "$status"
           cat "$RUNNER_TEMP/native-bash.txt" 2>/dev/null || true
           echo "runner kernel lacks direct $ARCH execution; QEMU user-mode remains validated"
 
