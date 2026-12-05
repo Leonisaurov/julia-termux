@@ -535,6 +535,22 @@ jobs:
             echo "Keeping Julia's upstream full LLVM backend set"
           fi
           . "$TERMUX_BUILDER_ENV"
+          if [[ "$ARCH" == i686 ]]; then
+            # The x86_64 host GCC builds Julia's host-only Flisp generator, but
+            # Termux's prefix is first on PATH and its `as` is LLVM's assembler.
+            # GCC otherwise forwards the host-only `--64` option to that Bionic
+            # tool and the host compiler reports a misleading broken pipe.
+            host_as_probe="$RUNNER_TEMP/host-as-probe.c"
+            printf 'int main(void) { return 0; }\n' > "$host_as_probe"
+            env -u LD_PRELOAD -u LD_LIBRARY_PATH \
+              PATH="$PREFIX/bin:$PATH" COMPILER_PATH=/usr/bin \
+              /usr/bin/gcc -c "$host_as_probe" -o "$RUNNER_TEMP/host-as-probe.o" || {
+                echo "host GCC cannot select Ubuntu's assembler with the Termux prefix first on PATH" >&2
+                exit 2
+              }
+            export COMPILER_PATH="/usr/bin${COMPILER_PATH:+:$COMPILER_PATH}"
+            echo "PASS i686 host GCC uses Ubuntu's assembler (COMPILER_PATH=$COMPILER_PATH)"
+          fi
           if [[ "$EXECUTION_PROFILE" == qemu ]]; then
             case "$ARCH" in
               arm) export TERMUX_JULIA_QEMU_USER="$TERMUX_BUILDER_HOSTBIN/qemu-arm-static" ;;

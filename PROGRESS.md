@@ -1835,3 +1835,31 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   successful run also exposed and fixed host absolute paths passed to PRoot;
   guest commands, `JULIA_DEPOT_PATH`, and project paths now use the canonical
   `/data/data/com.termux/files/usr` paths inside the ARM64 root.
+
+## 2026-12-05 — i686 assembler collision and ARMv7 ABI blocker
+
+- The full i686 build (`47553935105`) and ARMv7 build (`47554833975`) both
+  finished with failure; neither uploaded an executable Julia package. The
+  rootfs/native-shell and no-compile recipe gates had passed, so these are
+  compiler/build issues rather than failures to start the target userland.
+- i686 completed LLVM and reached Julia's host-only Flisp build. The Termux
+  prefix is first on `PATH`, so host `/usr/bin/gcc` found Termux's `as` instead
+  of Ubuntu's GNU assembler. The log reports `as: unrecognized option '--64'`
+  followed by misleading `Broken pipe` diagnostics. The workflow now performs
+  a tiny host-GCC probe with the prefix on `PATH` and `COMPILER_PATH=/usr/bin`,
+  then keeps that host assembler search path for the build. A local probe with
+  the same hostile `PATH` failed without `COMPILER_PATH` and passed with it;
+  the corrected i686 package build still needs a new Actions run.
+- ARMv7 resumed its source checkpoint, but Julia 1.12.6 rejected the target
+  because `__ARM_PCS_VFP` is missing (`abi_arm.cpp` requires VFP procedure-call
+  support). Termux's Android ARMv7 ABI is softfp; forcing hard-float would
+  change calling conventions against Bionic and Termux libraries. The same
+  compile also showed ARM unwind-registration code referring to libunwind types
+  while the recipe disables libunwind. The unwind guard can be patched, but it
+  does not resolve the softfp/hard-float ABI incompatibility. Do not spend
+  another full ARMv7 build until Julia has a correct softfp ABI implementation;
+  ARMv7 remains unsupported and must not be advertised or published.
+- These results do not affect the validated aarch64 package, the r9 factory
+  caches, or the successful x86_64 build. The four rootfs/preflight gates prove
+  target userland execution only; they do not prove Julia runtime support on an
+  ABI.
