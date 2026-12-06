@@ -1,6 +1,6 @@
 # PROGRESS.md — Estado del proyecto julia-termux
 
-> Última actualización: 2026-12-05 UTC
+> Última actualización: 2026-12-06 UTC
 >
 > Este archivo es el **registro de evidencia**: qué se intentó, qué falló, por
 > qué y qué gate local cerró ese fallo. Las decisiones de build están en
@@ -1952,7 +1952,13 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   shim is confined to disposable CI prefixes; Termux devices still use apt.
 - Local validation: workflow lint, all four ABI configuration checks, shell
   syntax, patch application against the exact Julia 1.12.6 source file, and a
-  positive test of the offline apt shim passed. The Bionic runtime probe has
-  not yet run; the next gate must pass prefix materialisation, report the
-  `dl_iterate_phdr` null-name count, and pass the recipe gate before another
-  cached ARMv7 continuation is started.
+  positive test of the offline apt shim passed. ARMv7 gate
+  [`47601578726`](https://github.com/Leonisaurov/julia-termux/actions/runs/47601578726)
+  then passed prefix materialisation, compiled only the tiny Bionic C probe,
+  measured `dl_iterate_phdr entries=4 null_names=1`, and passed the complete
+  recipe rehearsal without compiling Julia or LLVM. The matching i686 gate
+  [`47601857356`](https://github.com/Leonisaurov/julia-termux/actions/runs/47601857356)
+  also passed in 3m24s without compiling. Full ARMv7 build
+  [`47601829932`](https://github.com/Leonisaurov/julia-termux/actions/runs/47601829932)
+  is now running on the existing checkpoint, with rootfs run `47551166627`
+  and Termux packages commit `f1a82df22a199347de0b505a9cfa1b664fa9b7a1`.
