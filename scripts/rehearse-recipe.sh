@@ -111,7 +111,7 @@ echo "===== patch stage report ====="
 patch_fail=0
 applied_count=0
 for patch in $(find "$REPO_ROOT/packages/$PKG" -mindepth 1 -maxdepth 1 \
-	-name '*.patch' -o -name '*.patch'"${TERMUX_ARCH_BITS:-64}" | sort); do
+	-name '*.patch' -o -name '*.patch'"$REHEARSAL_ARCH_BITS" | sort); do
 	name="$(basename "$patch")"
 	if grep -q '@TERMUX[A-Z_]*@' "$patch"; then
 		subst_note=" (tokens substituted)"
@@ -148,6 +148,19 @@ if grep -Eq 'di\.name[[:space:]]*==[[:space:]]*C_NULL.*unsafe_string\(di\.name\)
 else
 	echo "FAIL  libdl callback still passes a possibly NULL dlpi_name to unsafe_string"
 	patch_fail=$((patch_fail + 1))
+fi
+
+if [ "${REHEARSAL_ARCH:-}" = arm ]; then
+	echo
+	echo "===== ARMv7 IEEE min/max lowering ====="
+	if grep -Fq '@static if Sys.ARCH !== :armv7l' "$SRCDIR/base/math.jl" && \
+		grep -Fq 'return min_float(x, y)' "$SRCDIR/base/math.jl" && \
+		grep -Fq 'return max_float(x, y)' "$SRCDIR/base/math.jl"; then
+		echo "PASS  ARMv7 uses the IEEE-correct comparison fallback instead of LLVM fminimum/fmaximum"
+	else
+		echo "FAIL  ARMv7 still routes IEEE min/max through LLVM fminimum/fmaximum"
+		patch_fail=$((patch_fail + 1))
+	fi
 fi
 
 # ---- what the recipe asks make to build, and what that asks for ----

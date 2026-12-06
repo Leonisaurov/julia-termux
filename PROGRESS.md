@@ -1960,5 +1960,31 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   [`47601857356`](https://github.com/Leonisaurov/julia-termux/actions/runs/47601857356)
   also passed in 3m24s without compiling. Full ARMv7 build
   [`47601829932`](https://github.com/Leonisaurov/julia-termux/actions/runs/47601829932)
-  is now running on the existing checkpoint, with rootfs run `47551166627`
-  and Termux packages commit `f1a82df22a199347de0b505a9cfa1b664fa9b7a1`.
+  resumed from the existing checkpoint with rootfs run `47551166627` and
+  Termux packages commit `f1a82df22a199347de0b505a9cfa1b664fa9b7a1`, but
+  failed during Base sysimage generation as described below.
+
+## 2026-12-06 — ARMv7 LLVM fminimum sysimage failure
+
+- Run `47601829932` completed after about 36 minutes. Rootfs, package versions,
+  checkpoint migration, LLVM and Julia object compilation all passed. Base
+  sysimage generation then aborted in the radix sort chunk heuristic with
+  `LLVM ERROR: Cannot select: f64 = fminimum` at `base/math.jl:835`. This is
+  LLVM 18.1.7's 32-bit ARM instruction selector, not memory pressure, zram or
+  job parallelism.
+- Julia defines IEEE `min`/`max` through `min_float`/`max_float` intrinsics,
+  which become LLVM `fminimum`/`fmaximum`. The generic `AbstractFloat`
+  comparison implementations immediately above them already preserve NaN and
+  signed-zero behavior. Added `base-math-armv7-fallback.patch32` to retain those
+  generic methods on ARMv7 and keep the intrinsics on other architectures.
+  Checkpoint migration applies this patch to the saved source before `make -c`;
+  the ARM no-compile rehearsal also verifies it was applied.
+- The rehearsal previously selected `*.patch32` from the ambient
+  `TERMUX_ARCH_BITS`, which can be unset on a local invocation. It now uses the
+  architecture width derived from `REHEARSAL_ARCH`, so the ARM gate cannot
+  silently skip the new patch. Workflow lint, all-ABI config checks, shell
+  syntax, `git diff --check`, and a patch replay against the exact Julia 1.12.6
+  tarball source pass. The full no-compile rehearsal and resumed ARMv7 build
+  still need to run on Actions before this workaround is accepted.
+- ARMv7 remains experimental: no executable package or C↔Julia ABI smoke has
+  passed yet. Do not advertise or publish it until those gates are green.

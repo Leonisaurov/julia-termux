@@ -1,0 +1,18 @@
+# Julia's IEEEFloat min/max intrinsics become LLVM fminimum/fmaximum nodes.
+# LLVM 18.1.7's 32-bit ARM backend cannot select f64 fminimum during Base
+# sysimage bootstrap. Keep Julia's existing NaN- and signed-zero-correct
+# AbstractFloat comparison fallback for ARMv7; all other architectures retain
+# the intrinsic implementation.
+--- a/base/math.jl
++++ b/base/math.jl
+@@ -834,7 +834,9 @@
++@static if Sys.ARCH !== :armv7l
+ function min(x::T, y::T) where {T<:IEEEFloat}
+     return min_float(x, y)
+ end
+-
++
+ function max(x::T, y::T) where {T<:IEEEFloat}
+     return max_float(x, y)
+ end
++end

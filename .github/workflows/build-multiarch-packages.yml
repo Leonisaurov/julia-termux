@@ -504,7 +504,7 @@ jobs:
                 if [[ '${{ steps.tp.outputs.repo_stamp }}' == 529e36b4a09e5b55 ]] || \
                     bash "$GITHUB_WORKSPACE/.github/scripts/check-armv7-checkpoint-packages.sh" \
                       "$GITHUB_WORKSPACE/.github/scripts/armv7-checkpoint-package-versions.txt"; then
-                  for migration_patch in src-processor_arm.cpp.patch src-abi_arm.cpp.patch src-debuginfo-unwind.cpp.patch cli-loader-armv7a-trampolines.patch base-libdl-null-dlpi-name.patch; do
+                  for migration_patch in src-processor_arm.cpp.patch src-abi_arm.cpp.patch src-debuginfo-unwind.cpp.patch cli-loader-armv7a-trampolines.patch base-libdl-null-dlpi-name.patch base-math-armv7-fallback.patch32; do
                     patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
                       < "$GITHUB_WORKSPACE/packages/julia/$migration_patch" || {
                         echo "Could not apply $migration_patch to the saved ARMv7 checkpoint" >&2
@@ -521,7 +521,7 @@ jobs:
                     "$HOME/.termux-build/julia/src/cli/loader_trampolines.dbg.obj"
                   printf '%s\n' "$build_fingerprint" > "$resume_marker"
                   resume_build=true
-                  echo "Migrated the ARMv7 checkpoint after verifying its Termux toolchain; patched ARM features, softfp ABI, unwind guard, loader trampolines and Bionic dlpi_name handling"
+                  echo "Migrated the ARMv7 checkpoint after verifying its Termux toolchain; patched ARM features, softfp ABI, unwind guard, loader trampolines, Bionic dlpi_name and LLVM fminimum fallback"
                 else
                   echo "ARMv7 checkpoint package versions differ; starting a clean build"
                   rm -rf "$HOME/.termux-build/julia/src"
