@@ -53,8 +53,12 @@ A = [1.0 2.0; 3.0 4.0]
 @assert A * A == [7.0 10.0; 15.0 22.0]
 println("Julia ", VERSION, " + Termux BLAS: PASS")
 touch_path = tempname()
-open(touch_path, "w") do io
-	Base.Filesystem.touch(io)
+touch_file = Base.Filesystem.open(touch_path,
+	Base.Filesystem.JL_O_CREAT | Base.Filesystem.JL_O_WRONLY, 0o600)
+try
+	Base.Filesystem.touch(touch_file)
+finally
+	close(touch_file)
 end
 @assert isfile(touch_path)
 rm(touch_path; force=true)
