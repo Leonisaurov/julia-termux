@@ -253,6 +253,19 @@ jobs:
             "$PREFIX/bin/sh" -c 'printf "Bionic sh: "; echo "$0"; printf "shell-exec=PASS\n"'
           echo "PASS native $ARCH /bin/sh on $(uname -m)"
 
+      - name: Probe ARMv7 Bionic dl_iterate_phdr names
+        if: ${{ env.EXECUTION_PROFILE == 'native' && matrix.arch == 'arm' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          probe_dir=$(mktemp -d "$PREFIX/tmp/julia-dl-phdr.XXXXXX")
+          probe="$probe_dir/dl-phdr"
+          "$PREFIX/bin/clang" -fPIE -pie "$GITHUB_WORKSPACE/.github/scripts/probe-bionic-dl-phdr.c" \
+            -ldl -o "$probe"
+          timeout --signal=TERM --kill-after=5s 20s \
+            "$PREFIX/bin/sh" -c '"$1"' sh "$probe"
+
       - name: Run the no-compile recipe gate for this ABI
         shell: bash
         run: |
