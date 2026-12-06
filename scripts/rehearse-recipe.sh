@@ -153,12 +153,33 @@ fi
 if [ "${REHEARSAL_ARCH:-}" = arm ]; then
 	echo
 	echo "===== ARMv7 IEEE min/max lowering ====="
-	if grep -Fq '@static if Sys.ARCH !== :armv7l' "$SRCDIR/base/math.jl" && \
+	arm_compiler_arch=$("$PREFIX/bin/clang" -dumpmachine 2>/dev/null | cut -d- -f1)
+	if [ "$arm_compiler_arch" = armv7a ] && \
+		grep -Fq '@static if Sys.ARCH !== :armv7a && Sys.ARCH !== :armv7l' "$SRCDIR/base/math.jl" && \
+		grep -Fq 'min(x::T, y::T) where {T<:AbstractFloat}' "$SRCDIR/base/math.jl" && \
+		grep -Fq 'max(x::T, y::T) where {T<:AbstractFloat}' "$SRCDIR/base/math.jl" && \
 		grep -Fq 'return min_float(x, y)' "$SRCDIR/base/math.jl" && \
 		grep -Fq 'return max_float(x, y)' "$SRCDIR/base/math.jl"; then
-		echo "PASS  ARMv7 uses the IEEE-correct comparison fallback instead of LLVM fminimum/fmaximum"
+		echo "PASS  ARMv7 clang tag $arm_compiler_arch uses the IEEE-correct comparison fallback"
 	else
-		echo "FAIL  ARMv7 still routes IEEE min/max through LLVM fminimum/fmaximum"
+		echo "FAIL  ARMv7 clang tag '$arm_compiler_arch' is not covered by the IEEE comparison fallback"
+		patch_fail=$((patch_fail + 1))
+	fi
+fi
+
+if [ "$REHEARSAL_ARCH" = i686 ]; then
+	echo
+	echo "===== i686 CRC32C register pressure ====="
+	if awk '
+		/^#ifdef _CPU_X86_64_$/ { guarded = 1; next }
+		/^#endif$/ && guarded { guarded = 0; next }
+		/while \(len >= LONG \* 3\)/ && guarded { long_loop = 1 }
+		/while \(len >= SHORT \* 3\)/ && guarded { short_loop = 1 }
+		END { exit !(long_loop && short_loop) }
+	' "$SRCDIR/src/crc32c.c"; then
+		echo "PASS  i686 avoids the register-heavy three-way CRC32C loops"
+	else
+		echo "FAIL  i686 still compiles the three-way CRC32C inline assembly"
 		patch_fail=$((patch_fail + 1))
 	fi
 fi

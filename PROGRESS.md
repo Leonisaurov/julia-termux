@@ -2002,3 +2002,37 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   and Termux's on-device apt are unchanged. The failure cost about 2m20s and
   did not touch the saved Julia/LLVM checkpoint. Re-run the ARM gate before
   resuming the existing checkpoint.
+
+## 2026-12-06 — ARMv7 compiler architecture tag correction
+
+- Full build `47607196916` reused the checkpoint and compiled for about 32
+  minutes, then Base sysimage generation still failed on LLVM `fminimum` at
+  `base/math.jl:836`. The checkpoint migration and patch application both
+  succeeded, so the previous source-level guard did not match the architecture
+  identifier used by this build.
+- The Termux compiler's `-dumpmachine` starts with `armv7a`, which Julia's
+  [`Make.inc`](https://github.com/JuliaLang/julia/blob/v1.12.6/Make.inc) uses
+  for `ARCH` and the [`src/Makefile`](https://github.com/JuliaLang/julia/blob/v1.12.6/src/Makefile)
+  embeds as `JL_BUILD_ARCH`, and therefore `Sys.ARCH`; the earlier fallback only
+  excluded `:armv7l`. Updated the guard to cover both `:armv7a` (Termux) and
+  `:armv7l` (canonical Julia/Linux). The rehearsal now checks the exact tags
+  against the selected prefix's `clang -dumpmachine`, and verifies the generic
+  IEEEFloat comparison methods remain available, so a textual check cannot
+  pass while missing Termux's actual build tag.
+- Research and source verification used the pinned Julia 1.12.6 `Make.inc`,
+  `src/Makefile`, `base/math.jl`, plus the complete Actions log for run
+  `47607196916`. Re-run the ARM and i686 no-compile gates, then launch both
+  architecture builds from the same reviewed commit. The failed run did not
+  replace the saved ARM LLVM checkpoint.
+- The complete log for i686 run `47581119155` confirms its separate blocker in
+  Julia's pinned [`src/crc32c.c`](https://github.com/JuliaLang/julia/blob/v1.12.6/src/crc32c.c):
+  Clang's register allocator cannot satisfy the three-way CRC32C inline
+  assembly operands in `src/crc32c.c` for 32-bit x86. The fix guards only the
+  three-way CRC loops to x86_64 and rehearses the existing sequential CRC32
+  instruction path on i686 before resuming its checkpoint.
+- Added that i686-only `*.patch32` and checkpoint migration: the x86_64
+  three-way loops stay unchanged, i686 retains Julia's sequential CRC32
+  hardware path, and stale CRC object files are removed before `make -c`.
+  The source patch replay, guard check, workflow lint, all-ABI configuration,
+  shell syntax and whitespace gates pass locally. Remote gates/builds still
+  need to run before either 32-bit ABI can be called supported.

@@ -6,7 +6,7 @@
 --- a/base/math.jl
 +++ b/base/math.jl
 @@ -834,7 +834,9 @@
-+@static if Sys.ARCH !== :armv7l
++@static if Sys.ARCH !== :armv7a && Sys.ARCH !== :armv7l
  function min(x::T, y::T) where {T<:IEEEFloat}
      return min_float(x, y)
  end

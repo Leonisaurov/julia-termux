@@ -1,0 +1,34 @@
+# Julia's x86 CRC32C path processes three chunks at once, with three read/write
+# accumulators and three memory operands. LLVM cannot allocate those constraints
+# on i686's small general-purpose register file. Keep the parallel path on x86_64
+# and let i686 use the existing sequential `crc32l` instruction path below.
+--- a/src/crc32c.c
++++ b/src/crc32c.c
+@@ -104,6 +104,7 @@
+ 
+     /* compute the crc on sets of LONG*3 bytes,
+        making use of three ALUs in parallel on a single core. */
++#ifdef _CPU_X86_64_
+     while (len >= LONG * 3) {
+         uintptr_t crc1 = 0;
+         uintptr_t crc2 = 0;
+@@ -123,9 +124,11 @@
+         buf += LONG * 2;
+         len -= LONG * 3;
+     }
++#endif
+ 
+     /* do the same thing, but now on SHORT*3 blocks for the remaining data less
+        than a LONG*3 block */
++#ifdef _CPU_X86_64_
+     while (len >= SHORT * 3) {
+         uintptr_t crc1 = 0;
+         uintptr_t crc2 = 0;
+@@ -145,6 +148,7 @@
+         buf += SHORT * 2;
+         len -= SHORT * 3;
+     }
++#endif
+ 
+     /* compute the crc on the remaining eight-byte units less than a SHORT*3
+        block */

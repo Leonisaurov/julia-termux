@@ -539,17 +539,25 @@ jobs:
                   '${{ steps.tp.outputs.repo_stamp }}' == 2a8058db58073894 && \
                   "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
               # This exact old key is the i686 QEMU timeout on commit 230046d.
-              # Only the new trampoline patch is applied before make -c.
+              # Apply the PIC fix and avoid 32-bit CRC32C register pressure
+              # before make -c resumes the saved source/build tree.
               patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
                 < "$GITHUB_WORKSPACE/packages/julia/cli-trampolines_i686.S.patch" || {
                   echo "Could not apply the i686 PIC fix to the saved Julia checkpoint" >&2
                   exit 2
                 }
+              patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
+                < "$GITHUB_WORKSPACE/packages/julia/src-crc32c-i686-fallback.patch32" || {
+                  echo "Could not apply the i686 CRC32C fallback to the saved Julia checkpoint" >&2
+                  exit 2
+                }
               rm -f "$HOME/.termux-build/julia/src/cli/loader_trampolines.o" \
-                "$HOME/.termux-build/julia/src/cli/loader_trampolines.dbg.obj"
+                "$HOME/.termux-build/julia/src/cli/loader_trampolines.dbg.obj" \
+                "$HOME/.termux-build/julia/src/src/crc32c.o" \
+                "$HOME/.termux-build/julia/src/src/crc32c.dbg.obj"
               printf '%s\n' "$build_fingerprint" > "$resume_marker"
               resume_build=true
-              echo "Migrated the saved i686 checkpoint; reusing its LLVM work and applying the PIC trampoline fix"
+              echo "Migrated the saved i686 checkpoint; reusing its LLVM work and applying the PIC and CRC32C fixes"
             else
               echo "Restored checkpoint fingerprint does not match; discard it and build cleanly"
               rm -rf "$HOME/.termux-build/julia/src"
