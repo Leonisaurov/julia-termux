@@ -1883,8 +1883,14 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   i686 Termux triplets; the GNU hard-float normalization remains unchanged.
   `scripts/lint-workflows.sh`, `scripts/check-architecture-config.sh`, shell
   syntax checks and `git diff --check` pass.
-- No Julia/LLVM compilation or ARMv7 runtime test has passed yet. The candidate
-  adds a bounded C↔Julia smoke for `Float32`, `Float64`, a by-value struct and
-  callbacks. It must pass the no-compile recipe gate in the hosted Termux
-  prefix, then the package build and runtime smoke, before ARMv7 can be called
-  supported or published.
+- Hosted no-compile run [`47590420463`](https://github.com/Leonisaurov/julia-termux/actions/runs/47590420463)
+  passed on the native ARM runner. It applied all 33 package patches, passed
+  configure/Make.inc, verified every system soname, and derived
+  `armv7l-linux-androideabi-cxx11` from the patched Julia source. The gate did
+  not compile Julia or LLVM.
+- The candidate adds a bounded C↔Julia smoke for `Float32`, `Float64`, a
+  by-value struct and callbacks. Package compilation and this runtime smoke are
+  pending; ARMv7 remains experimental until both pass. The next build reuses
+  the matching rootfs from run `47551166627` and the reviewed
+  termux-packages commit `f1a82df22a199347de0b505a9cfa1b664fa9b7a1` so its
+  restored LLVM checkpoint can be verified and continued.
