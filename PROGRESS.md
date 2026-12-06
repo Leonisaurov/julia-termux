@@ -2036,3 +2036,28 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   The source patch replay, guard check, workflow lint, all-ABI configuration,
   shell syntax and whitespace gates pass locally. Remote gates/builds still
   need to run before either 32-bit ABI can be called supported.
+
+## 2026-12-06 — ARMv7 FastMath and i686 atomic link failures
+
+- The parallel build run [`47611179451`](https://github.com/Leonisaurov/julia-termux/actions/runs/47611179451)
+  failed on ARMv7 after LLVM and Julia's object files completed: Base sysimage
+  generation still lowered `Base.FastMath.min_fast` at `base/fastmath.jl:172`
+  to unsupported LLVM `fminimum`. The previous fallback only covered ordinary
+  `Base.min`/`Base.max` in `base/math.jl`.
+- Extended `base-math-armv7-fallback.patch32` to route ARMv7 `min_fast` and
+  `max_fast` through Base's comparison fallback while retaining the intrinsic
+  implementations on other architectures. Extended the ARM recipe gate to
+  require both fast-method fallbacks. The amended patch applies cleanly to the
+  exact Julia 1.12.6 source tarball (pinned SHA256 verified).
+- The parallel i686 build run [`47611179461`](https://github.com/Leonisaurov/julia-termux/actions/runs/47611179461)
+  failed later, at `libjulia-internal.so` link, on undefined
+  `__atomic_compare_exchange`. The pinned Termux `ndk-sysroot` recipe includes
+  `libatomic.a` for `i386`; Android's NDK guidance says to link `-latomic` when
+  an ABI's atomic helper is unresolved. This points to a missing link flag,
+  but the i686 fix and build remain pending.
+- Local workflow lint and four-ABI config checks pass. The ARM source patch
+  replay and architecture guard pass. A full local recipe rehearsal cannot
+  pass in this Cloud host: it has no Termux prefix/toolchain or Termux library
+  packages, so its dependency-reality section correctly reports those missing;
+  the matching no-compile gate must be rerun in the real Termux prefix on
+  Actions before the next ARM compilation. Neither 32-bit ABI is supported yet.

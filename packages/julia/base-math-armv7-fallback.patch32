@@ -1,8 +1,8 @@
-# Julia's IEEEFloat min/max intrinsics become LLVM fminimum/fmaximum nodes.
-# LLVM 18.1.7's 32-bit ARM backend cannot select f64 fminimum during Base
-# sysimage bootstrap. Keep Julia's existing NaN- and signed-zero-correct
-# AbstractFloat comparison fallback for ARMv7; all other architectures retain
-# the intrinsic implementation.
+# Julia's IEEEFloat and FastMath min/max intrinsics become LLVM fminimum and
+# fmaximum nodes. LLVM 18.1.7's 32-bit ARM backend cannot select f64 fminimum
+# during Base sysimage bootstrap. Keep Julia's NaN- and signed-zero-correct
+# AbstractFloat comparison fallback for ordinary and fast min/max on ARMv7;
+# all other architectures retain the intrinsic implementations.
 --- a/base/math.jl
 +++ b/base/math.jl
 @@ -834,7 +834,9 @@
@@ -16,3 +16,15 @@
      return max_float(x, y)
  end
 +end
+--- a/base/fastmath.jl
++++ b/base/fastmath.jl
+@@ -170,4 +170,9 @@
+ div_fast(x::T, y::T) where {T<:FloatTypes} = div_float_fast(x, y)
++@static if Sys.ARCH !== :armv7a && Sys.ARCH !== :armv7l
+ max_fast(x::T, y::T) where {T<:FloatTypes} = max_float_fast(x, y)
+ min_fast(x::T, y::T) where {T<:FloatTypes} = min_float_fast(x, y)
++else
++max_fast(x::T, y::T) where {T<:FloatTypes} = Base.max(x, y)
++min_fast(x::T, y::T) where {T<:FloatTypes} = Base.min(x, y)
++end
+ minmax_fast(x::T, y::T) where {T<:FloatTypes} = (min_fast(x, y), max_fast(x, y))

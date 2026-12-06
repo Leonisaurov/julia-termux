@@ -152,17 +152,20 @@ fi
 
 if [ "${REHEARSAL_ARCH:-}" = arm ]; then
 	echo
-	echo "===== ARMv7 IEEE min/max lowering ====="
+	echo "===== ARMv7 IEEE and fast min/max lowering ====="
 	arm_compiler_arch=$("$PREFIX/bin/clang" -dumpmachine 2>/dev/null | cut -d- -f1)
 	if [ "$arm_compiler_arch" = armv7a ] && \
 		grep -Fq '@static if Sys.ARCH !== :armv7a && Sys.ARCH !== :armv7l' "$SRCDIR/base/math.jl" && \
 		grep -Fq 'min(x::T, y::T) where {T<:AbstractFloat}' "$SRCDIR/base/math.jl" && \
 		grep -Fq 'max(x::T, y::T) where {T<:AbstractFloat}' "$SRCDIR/base/math.jl" && \
 		grep -Fq 'return min_float(x, y)' "$SRCDIR/base/math.jl" && \
-		grep -Fq 'return max_float(x, y)' "$SRCDIR/base/math.jl"; then
-		echo "PASS  ARMv7 clang tag $arm_compiler_arch uses the IEEE-correct comparison fallback"
+		grep -Fq 'return max_float(x, y)' "$SRCDIR/base/math.jl" && \
+		grep -Fq '@static if Sys.ARCH !== :armv7a && Sys.ARCH !== :armv7l' "$SRCDIR/base/fastmath.jl" && \
+		grep -Fq 'max_fast(x::T, y::T) where {T<:FloatTypes} = Base.max(x, y)' "$SRCDIR/base/fastmath.jl" && \
+		grep -Fq 'min_fast(x::T, y::T) where {T<:FloatTypes} = Base.min(x, y)' "$SRCDIR/base/fastmath.jl"; then
+		echo "PASS  ARMv7 clang tag $arm_compiler_arch uses IEEE-correct comparison fallbacks for min/max and FastMath"
 	else
-		echo "FAIL  ARMv7 clang tag '$arm_compiler_arch' is not covered by the IEEE comparison fallback"
+		echo "FAIL  ARMv7 clang tag '$arm_compiler_arch' is not covered by both IEEE and FastMath comparison fallbacks"
 		patch_fail=$((patch_fail + 1))
 	fi
 fi
