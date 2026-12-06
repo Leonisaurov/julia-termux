@@ -29,6 +29,11 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
   final Android espera a que todos pasen. Si se reutiliza un run histórico de
   rootfs sin artefacto AArch64, el builder usa el fixture ARM64 fijado por SHA
   en `.github/actions/termux-builder/action.yml`.
+- Para iniciar la matriz desde un push sin abrir un build por cada cambio,
+  modifica `.github/dispatch/multiarch-build.txt`. El trigger solo escucha ese
+  archivo en `codex/bionic-artifacts-20261130`; reutiliza los artefactos
+  AArch64/x86_64 fijados y el rootfs verificado. El disparador normal
+  `workflow_dispatch` sigue disponible para elegir arquitectura y perfil.
 - Bionic añadió `futimes` en API 26, pero Termux aún admite API 24. Julia llama
   `futimes` desde `Base.Filesystem.touch`; declara `libandroid-utimes` como
   dependencia de runtime y carga la biblioteca desde `libjulia-internal.so`.
