@@ -2108,7 +2108,10 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
 - El log del build x86_64 `47618569952` demuestra que zram sí funciona: cargó
   swap zstd de 16 GB con prioridad 100, y la compilación usó los 4 vCPU (no `-j1`).
   Esa build Julia/LLVM tomó aproximadamente 62 minutos. La matriz es paralela por
-  ABI; ARMv7 e i686 compilan sobre kernels compatibles sin QEMU.
+  ABI; ARMv7 e i686 compilan sobre kernels compatibles sin QEMU. El log ARMv7
+  anterior también confirma zram activa (zstd, 16 GB) y los 4 vCPU; llegó al 88 %
+  de LLVM en unos 18 minutos y el smoke falló a los 37 minutos por una instrucción
+  `fminimum` que ahora cubre el parche ARMv7.
 - El run de matriz `47627306461` se inició antes del arreglo del smoke: AArch64
   y x86_64 pasan arquitectura, dependencias y carga dinámica, pero el test llama
   incorrectamente `touch(::IOStream)`. Corregí la prueba para usar
