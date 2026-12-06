@@ -1,0 +1,28 @@
+--- a/src/gc-common.h
++++ b/src/gc-common.h
+@@ -168,7 +168,12 @@
+ // GC Metrics
+ // =========================================================================== //
+ 
++#if defined(__i386__)
++// Keep the global 64-bit GC metrics naturally aligned for i686 atomics.
++extern jl_gc_num_t gc_num JL_ALIGNED_ATTR(8);
++#else
+ extern jl_gc_num_t gc_num;
++#endif
+ 
+ // =========================================================================== //
+ // Stop-the-world for GC
+--- a/src/gc-common.c
++++ b/src/gc-common.c
+@@ -15,7 +15,11 @@
+ // GC Metrics
+ // =========================================================================== //
+ 
++#if defined(__i386__)
++jl_gc_num_t gc_num JL_ALIGNED_ATTR(8) = {0};
++#else
+ jl_gc_num_t gc_num = {0};
++#endif
+ 
+ JL_DLLEXPORT uint64_t jl_gc_total_hrtime(void)

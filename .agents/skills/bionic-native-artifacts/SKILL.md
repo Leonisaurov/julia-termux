@@ -16,6 +16,13 @@ description: Use when a Julia JLL artifact or native dependency must work on Ter
 3. Si se necesita compilar un artefacto Bionic, hazlo en CI ARM64 con las
    herramientas Termux y añade un smoke C/C++ que cargue cada soname y llame una
    función representativa. Nunca publiques como Android un binario glibc.
+4. Revisa el nivel mínimo de API de Bionic además de la ABI. En API 24,
+   `futimes` aún no está en libc aunque exista en API 26; si Julia lo llama con
+   `ccall(:futimes)`, usa el paquete Termux `libandroid-utimes` en las ABI que
+   lo ofrecen, decláralo como dependencia de runtime y carga su soname desde el
+   DSO principal de Julia con `DT_NEEDED`. Verifica la exportación con
+   `readelf`, el campo `Depends` de ambos formatos y un `Base.Filesystem.touch`
+   en el smoke del paquete.
 
 ## Entrega y seguridad
 

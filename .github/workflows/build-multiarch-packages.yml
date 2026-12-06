@@ -50,6 +50,11 @@ on:
         type: string
         required: false
         default: ''
+      reuse_x86_64_run_id:
+        description: Reuse the validated x86_64 executable package artifact without rebuilding Julia
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -89,6 +94,8 @@ jobs:
       RECIPE: packages/julia/build.sh
       PKG: julia
       REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '' }}
+      REUSE_X86_64: ${{ matrix.arch == 'x86_64' && inputs.reuse_x86_64_run_id != '' }}
+      REUSE_PACKAGE: ${{ (matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '') || (matrix.arch == 'x86_64' && inputs.reuse_x86_64_run_id != '') }}
       JULIA_TERMUX_CI_HOST_FLISP: ${{ (matrix.arch == 'x86_64' || matrix.arch == 'i686') && '1' || '0' }}
       LLVM_TARGET_PROFILE: ${{ inputs.llvm_target_profile || 'termux-native' }}
       LLVM_TARGETS: ${{ inputs.llvm_target_profile == 'upstream-full' && 'upstream-default' || matrix.arch == 'aarch64' && 'AArch64' || matrix.arch == 'arm' && 'ARM' || 'X86' }}
@@ -119,6 +126,9 @@ jobs:
           qemu-i386-static --version | head -1
 
       - name: Download this ABI's Bionic rootfs
+        # AArch64 uses the checksum-pinned minimal fixture in termux-builder;
+        # ARMv7, i686 and x86_64 use the rootfs proven by the preflight run.
+        if: ${{ matrix.arch != 'aarch64' }}
         uses: actions/download-artifact@v4
         with:
           name: termux-bionic-rootfs-${{ matrix.arch }}
@@ -128,6 +138,7 @@ jobs:
 
       - name: Verify the rootfs and target execution mode
         id: rootfs
+        if: ${{ matrix.arch != 'aarch64' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -364,7 +375,9 @@ jobs:
           cp "$deb" "$GITHUB_WORKSPACE/output/"
           work=$(mktemp -d "$RUNNER_TEMP/reused-aarch64.XXXXXX")
           trap 'rm -rf "$work"' EXIT
-          dpkg-deb -x "$deb" "$work"
+          bash .github/scripts/patch-julia-runtime-futimes.sh \
+            "$GITHUB_WORKSPACE/output/$(basename "$deb")" "$PREFIX" "$RUNNER_TEMP"
+          dpkg-deb -x "$GITHUB_WORKSPACE/output/$(basename "$deb")" "$work"
           payload="$work/data/data/com.termux/files/usr"
           [[ -x "$payload/bin/julia" && -s "$payload/lib/julia/sys.so" ]] || {
             echo "reused package is missing Julia executables" >&2; exit 4;
@@ -374,11 +387,97 @@ jobs:
             echo "Reused verified aarch64 package from workflow run $SOURCE_RUN_ID."
             echo "Package source commit: $SOURCE_COMMIT"
             echo "Source artifact digest: $SOURCE_ARTIFACT_DIGEST"
-            echo "Factory cache and checksums were retained from the verified source bundle."
+            echo "Added the reviewed libandroid-utimes runtime dependency without rebuilding Julia."
+            echo "The factory-cache sidecar was retained; package manifests are regenerated after repackaging."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the successful x86_64 package source
+        id: reuse_x86_64
+        if: ${{ !inputs.gate_only && env.REUSE_X86_64 == 'true' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_RUN_ID: ${{ inputs.reuse_x86_64_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" == 47618569952 ]] || {
+            echo "only the completed x86_64 package run may be reused" >&2; exit 2;
+          }
+          run_json=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID")
+          [[ "$(jq -r '.conclusion' <<<"$run_json")" == success ]] || {
+            echo "the reusable x86_64 source run did not succeed" >&2; exit 3;
+          }
+          [[ "$(jq -r '.head_branch' <<<"$run_json")" == codex/bionic-artifacts-20261130 ]] || {
+            echo "the reusable x86_64 source run is from an unexpected branch" >&2; exit 3;
+          }
+          [[ "$(jq -r '.path' <<<"$run_json")" == .github/workflows/build-multiarch-packages.yml ]] || {
+            echo "the reusable artifact did not come from the package workflow" >&2; exit 3;
+          }
+          source_sha=$(jq -r '.head_sha' <<<"$run_json")
+          [[ "$source_sha" == 3e43930bda5c85ca0bd21e0bf001b93ab2b8113d ]] || {
+            echo "the reusable x86_64 package has an unexpected source commit" >&2; exit 3;
+          }
+          artifacts=$(gh api "repos/$GH_REPO/actions/runs/$SOURCE_RUN_ID/artifacts")
+          artifact=$(jq -ce '.artifacts[] | select(.name == "julia-termux-x86_64" and .expired == false)' \
+            <<<"$artifacts") || {
+              echo "the successful x86_64 bundle is missing or expired" >&2; exit 3;
+            }
+          artifact_digest=$(jq -r '.digest' <<<"$artifact")
+          [[ "$artifact_digest" == sha256:d4efa4be1d0a13ea5e95e33c0c68a4ad1dc96359d65ff094f194a13d707e7698 ]] || {
+            echo "the validated x86_64 bundle digest changed" >&2; exit 3;
+          }
+          echo "source_sha=$source_sha" >> "$GITHUB_OUTPUT"
+          echo "artifact_digest=$artifact_digest" >> "$GITHUB_OUTPUT"
+
+      - name: Download the validated x86_64 executable bundle
+        if: ${{ !inputs.gate_only && env.REUSE_X86_64 == 'true' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: julia-termux-x86_64
+          path: ${{ runner.temp }}/x86_64-reuse
+          run-id: ${{ inputs.reuse_x86_64_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Repackage and stage the reused x86_64 executable
+        if: ${{ !inputs.gate_only && env.REUSE_X86_64 == 'true' }}
+        shell: bash
+        env:
+          SOURCE_RUN_ID: ${{ inputs.reuse_x86_64_run_id }}
+          SOURCE_COMMIT: ${{ steps.reuse_x86_64.outputs.source_sha }}
+          SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse_x86_64.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          . "$TERMUX_BUILDER_ENV"
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          source_dir="$RUNNER_TEMP/x86_64-reuse"
+          (cd "$source_dir" && sha256sum --check SHA256SUMS.txt)
+          deb="$source_dir/julia_1.12.6_x86_64.deb"
+          [[ -s "$deb" && "$(dpkg-deb -f "$deb" Architecture)" == x86_64 ]] || {
+            echo "the verified artifact does not contain the expected x86_64 package" >&2; exit 4;
+          }
+          mkdir -p "$GITHUB_WORKSPACE/output" "$GITHUB_WORKSPACE/bundle"
+          cp -a "$source_dir/." "$GITHUB_WORKSPACE/bundle/"
+          cp "$deb" "$GITHUB_WORKSPACE/output/"
+          bash .github/scripts/patch-julia-runtime-futimes.sh \
+            "$GITHUB_WORKSPACE/output/$(basename "$deb")" "$PREFIX" "$RUNNER_TEMP"
+          work=$(mktemp -d "$RUNNER_TEMP/reused-x86_64.XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          dpkg-deb -x "$GITHUB_WORKSPACE/output/$(basename "$deb")" "$work"
+          payload="$work/data/data/com.termux/files/usr"
+          [[ -x "$payload/bin/julia" && -s "$payload/lib/julia/sys.so" ]] || {
+            echo "reused package is missing Julia executables" >&2; exit 5;
+          }
+          cp -a "$payload/." "$PREFIX/"
+          {
+            echo "Reused x86_64 Julia package from workflow run $SOURCE_RUN_ID."
+            echo "Package source commit: $SOURCE_COMMIT"
+            echo "Source artifact digest: $SOURCE_ARTIFACT_DIGEST"
+            echo "Added the reviewed libandroid-utimes runtime dependency without rebuilding Julia."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Clone termux-packages and stage the Julia recipe
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
+        if: ${{ !inputs.gate_only && env.REUSE_PACKAGE != 'true' }}
         id: tp
         shell: bash
         env:
@@ -402,7 +501,7 @@ jobs:
           echo "repo_stamp=$(sha256sum "$RUNNER_TEMP/Packages" | cut -c 1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Restore this ABI's verified Julia package cache
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
+        if: ${{ !inputs.gate_only && env.REUSE_PACKAGE != 'true' }}
         id: cache
         uses: actions/cache/restore@v4
         with:
@@ -426,7 +525,7 @@ jobs:
       # compiler and direct recipe package versions before reusing LLVM objects
       # across a newer Packages index. The source-repository commit stays pinned.
       - name: Restore an ABI-matched in-progress Julia build
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ !inputs.gate_only && env.REUSE_PACKAGE != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         id: build-state
         uses: actions/cache/restore@v4
         with:
@@ -438,7 +537,7 @@ jobs:
             ${{ matrix.arch == 'arm' && 'julia-build-state-v2-arm-38806dad81d10f3db14d65f98252c942adf8aa7d9aebeb4bc7393e56b12c89df-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-466b3d4c3d311edc675de0514b91ce78f4334d09-ac04a250c4897810-termux-native-ARM-47472890401-1' || matrix.arch == 'i686' && 'julia-build-state-v2-i686-cc86cdea53a9d314b6bbd768e2a0a26ad8f344bc2542193aae756ebf38397ee9-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-439e7e22d204baa62dc7f17abad7cf88f1ec54ea-564c5f1cea90c564-termux-native-X86-47472880420-1' || 'julia-build-state-no-legacy-key-for-this-abi' }}
 
       - name: Verify host Flisp boot generation before the LLVM build
-        if: ${{ (matrix.arch == 'x86_64' || matrix.arch == 'i686') && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ (matrix.arch == 'x86_64' || matrix.arch == 'i686') && !inputs.gate_only && env.REUSE_PACKAGE != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         shell: bash
         run: bash packages/julia/ci-host-flisp-smoke.sh
 
@@ -446,7 +545,7 @@ jobs:
       # LLVM's parallel build. If zram cannot be enabled, the build step falls
       # back to -j1 to avoid exhausting runner memory.
       - name: Add optional compressed swap for a cold build
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ !inputs.gate_only && env.REUSE_PACKAGE != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         uses: ./.github/actions/zram
         continue-on-error: true
         with:
@@ -455,7 +554,7 @@ jobs:
           priority: 100
 
       - name: Repackage the cache hit with the current juliac launcher
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key != '' }}
+        if: ${{ !inputs.gate_only && env.REUSE_PACKAGE != 'true' && steps.cache.outputs.cache-matched-key != '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -473,7 +572,7 @@ jobs:
           cp -a "$payload/." "$PREFIX/"
 
       - name: Build or resume the Julia package using runner CPUs
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ !inputs.gate_only && env.REUSE_PACKAGE != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         id: build
         shell: bash
         run: |
@@ -552,13 +651,22 @@ jobs:
                   echo "Could not apply the i686 CRC32C fallback to the saved Julia checkpoint" >&2
                   exit 2
                 }
+              patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
+                < "$GITHUB_WORKSPACE/packages/julia/src-gc-num-i686-alignment.patch32" || {
+                  echo "Could not apply the i686 GC metrics alignment fix to the saved Julia checkpoint" >&2
+                  exit 2
+                }
               rm -f "$HOME/.termux-build/julia/src/cli/loader_trampolines.o" \
                 "$HOME/.termux-build/julia/src/cli/loader_trampolines.dbg.obj" \
                 "$HOME/.termux-build/julia/src/src/crc32c.o" \
-                "$HOME/.termux-build/julia/src/src/crc32c.dbg.obj"
+                "$HOME/.termux-build/julia/src/src/crc32c.dbg.obj" \
+                "$HOME/.termux-build/julia/src/src/gc-common.o" \
+                "$HOME/.termux-build/julia/src/src/gc-common.dbg.obj" \
+                "$HOME/.termux-build/julia/src/src/gc-stock.o" \
+                "$HOME/.termux-build/julia/src/src/gc-stock.dbg.obj"
               printf '%s\n' "$build_fingerprint" > "$resume_marker"
               resume_build=true
-              echo "Migrated the saved i686 checkpoint; reusing its LLVM work and applying the PIC and CRC32C fixes"
+              echo "Migrated the saved i686 checkpoint; reusing LLVM and rebuilding PIC trampolines, CRC32C and aligned GC atomics"
             else
               echo "Restored checkpoint fingerprint does not match; discard it and build cleanly"
               rm -rf "$HOME/.termux-build/julia/src"
@@ -671,7 +779,7 @@ jobs:
           exit "$rc"
 
       - name: Save the timed-out Julia build checkpoint
-        if: ${{ always() && steps.build.outputs.exit_code == '124' && !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
+        if: ${{ always() && steps.build.outputs.exit_code == '124' && !inputs.gate_only && env.REUSE_PACKAGE != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -696,6 +804,11 @@ jobs:
           [[ "$deb_arch" == "$ARCH" ]] || {
             echo "wrong .deb architecture: $deb_arch (expected $ARCH)" >&2; exit 2;
           }
+          deb_depends=$(env -u LD_PRELOAD -u LD_LIBRARY_PATH /usr/bin/dpkg-deb -f "$deb" Depends)
+          case ", $deb_depends," in
+            *,\ libandroid-utimes,*) ;;
+            *) echo "Julia .deb does not depend on libandroid-utimes: $deb_depends" >&2; exit 2 ;;
+          esac
           expected_machine=
           case "$ARCH" in
             aarch64) expected_machine='AArch64'; system_lib=/system/lib64/libm.so ;;
@@ -710,6 +823,11 @@ jobs:
           machine=$(readelf -h "$elf" | sed -n 's/^[[:space:]]*Machine:[[:space:]]*//p')
           [[ "$machine" == "$expected_machine" ]] || {
             echo "wrong ELF machine: $machine (expected $expected_machine)" >&2; exit 3;
+          }
+          julia_internal="$PREFIX/lib/julia/libjulia-internal.so.1.12.6"
+          dynamic=$(env -u LD_PRELOAD -u LD_LIBRARY_PATH /usr/bin/readelf -d "$julia_internal")
+          grep -Fq 'Shared library: [libandroid-utimes.so]' <<<"$dynamic" || {
+            echo "libjulia-internal does not load libandroid-utimes.so" >&2; exit 3;
           }
           created_aliases=()
           for directory in "$PREFIX/lib" "$PREFIX/lib/julia"; do
@@ -753,6 +871,13 @@ jobs:
               A = [1.0 2.0; 3.0 4.0]
               @assert A * A == [7.0 10.0; 15.0 22.0]
               println("Julia ", VERSION, " + Termux BLAS: PASS")
+              touch_path = tempname()
+              open(touch_path, "w") do io
+                  Base.Filesystem.touch(io)
+              end
+              @assert isfile(touch_path)
+              rm(touch_path; force=true)
+              println("Julia Base.Filesystem.touch/futimes: PASS")
             '
           dpkg-deb -f "$deb" Package Version Architecture
           echo "PASS  $ARCH executable .deb; ELF machine: $machine"
@@ -768,30 +893,31 @@ jobs:
           fi
 
       - name: Package .deb, pacman archive, bundle and checksums
-        if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
+        if: ${{ !inputs.gate_only }}
         shell: bash
         run: |
           set -euo pipefail
           . "$TERMUX_BUILDER_ENV"
           deb=$(find output -maxdepth 1 -type f -name "julia_*_${ARCH}.deb" -print -quit)
           mkdir -p bundle
-          cp "$deb" bundle/
+          rm -f bundle/julia-*-"$ARCH".pkg.tar.xz "bundle/julia-termux-${ARCH}.tar.gz"
+          cp -f "$deb" bundle/
           bash scripts/make-pacman-pkg.sh "$deb" "$GITHUB_WORKSPACE/bundle"
           pacman_pkg=$(find bundle -maxdepth 1 -type f -name "julia-*-${ARCH}.pkg.tar.xz" -print -quit)
           [[ -n "$pacman_pkg" ]] || { echo "pacman package missing for $ARCH" >&2; exit 2; }
           (cd bundle && tar -czf "julia-termux-${ARCH}.tar.gz" \
             "$(basename "$deb")" "$(basename "$pacman_pkg")")
-          (cd bundle && sha256sum "$(basename "$deb")" \
-            "$(basename "$pacman_pkg")" "julia-termux-${ARCH}.tar.gz" > SHA256SUMS.txt)
+          (cd bundle && find . -type f ! -name SHA256SUMS.txt ! -name BUILD-PROVENANCE.txt -print0 \
+            | sort -z | xargs -0 -r sha256sum > SHA256SUMS.txt)
           cat bundle/SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record and verify executable package provenance
         if: ${{ !inputs.gate_only }}
         shell: bash
         env:
-          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id }}
-          SOURCE_COMMIT: ${{ steps.reuse.outputs.source_sha }}
-          SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse.outputs.artifact_digest }}
+          SOURCE_RUN_ID: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id || matrix.arch == 'x86_64' && inputs.reuse_x86_64_run_id || '' }}
+          SOURCE_COMMIT: ${{ matrix.arch == 'aarch64' && steps.reuse.outputs.source_sha || matrix.arch == 'x86_64' && steps.reuse_x86_64.outputs.source_sha || '' }}
+          SOURCE_ARTIFACT_DIGEST: ${{ matrix.arch == 'aarch64' && steps.reuse.outputs.artifact_digest || matrix.arch == 'x86_64' && steps.reuse_x86_64.outputs.artifact_digest || '' }}
           TERMUX_PACKAGES_COMMIT: ${{ steps.tp.outputs.sha }}
           PACKAGE_CACHE_KEY: ${{ steps.cache.outputs.cache-matched-key }}
           PACKAGE_RECIPE_HASH: ${{ hashFiles('packages/julia/**') }}
@@ -813,6 +939,13 @@ jobs:
               printf 'package_source_artifact_digest=%s\n' "$SOURCE_ARTIFACT_DIGEST"
               printf 'package_source_release=julia-bionic-factory-preview-20261202-r9\n'
               printf 'factory_cache_sidecar=included\n'
+              printf 'package_postprocessing=libandroid-utimes_dependency_and_DT_NEEDED; Julia_and_LLVM_not_rebuilt\n'
+            elif [[ "$REUSE_X86_64" == true ]]; then
+              printf 'package_source=validated_artifact_reuse\n'
+              printf 'package_source_run_id=%s\n' "$SOURCE_RUN_ID"
+              printf 'package_source_commit=%s\n' "$SOURCE_COMMIT"
+              printf 'package_source_artifact_digest=%s\n' "$SOURCE_ARTIFACT_DIGEST"
+              printf 'package_postprocessing=libandroid-utimes_dependency_and_DT_NEEDED; Julia_and_LLVM_not_rebuilt\n'
             elif [[ -n "${TERMUX_JULIA_BUILD_JOBS:-}" ]]; then
               printf 'package_source=termux_build_package.sh\n'
               printf 'compile_jobs=%s\n' "$TERMUX_JULIA_BUILD_JOBS"
@@ -837,7 +970,7 @@ jobs:
           cat bundle/BUILD-PROVENANCE.txt >> "$GITHUB_STEP_SUMMARY"
 
       - name: Save a successful architecture-specific package cache
-        if: ${{ success() && !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
+        if: ${{ success() && !inputs.gate_only && env.REUSE_PACKAGE != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         uses: actions/cache/save@v4
         with:
           path: output

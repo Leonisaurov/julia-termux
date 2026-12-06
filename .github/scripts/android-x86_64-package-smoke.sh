@@ -52,6 +52,13 @@ using LinearAlgebra
 A = [1.0 2.0; 3.0 4.0]
 @assert A * A == [7.0 10.0; 15.0 22.0]
 println("Julia ", VERSION, " + Termux BLAS: PASS")
+touch_path = tempname()
+open(touch_path, "w") do io
+	Base.Filesystem.touch(io)
+end
+@assert isfile(touch_path)
+rm(touch_path; force=true)
+println("Julia Base.Filesystem.touch/futimes on Android: PASS")
 '
 
 compiled_images="$(find "$EMPTY_DEPOT/compiled" -type f \

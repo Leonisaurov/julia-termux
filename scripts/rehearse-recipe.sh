@@ -185,6 +185,38 @@ if [ "$REHEARSAL_ARCH" = i686 ]; then
 		echo "FAIL  i686 still compiles the three-way CRC32C inline assembly"
 		patch_fail=$((patch_fail + 1))
 	fi
+
+	echo
+	echo "===== i686 64-bit GC atomic alignment ====="
+	if grep -Fq 'extern jl_gc_num_t gc_num JL_ALIGNED_ATTR(8);' "$SRCDIR/src/gc-common.h" && \
+		grep -Fq 'jl_gc_num_t gc_num JL_ALIGNED_ATTR(8) = {0};' "$SRCDIR/src/gc-common.c"; then
+		cat > "$WORK/i686-gc-atomic-probe.cpp" <<'EOF'
+#include <atomic>
+#include <cstdint>
+
+struct gc_metrics { uint64_t allocd, deferred_alloc, freed; };
+gc_metrics gc_num __attribute__((aligned(8))) = {};
+
+extern "C" uint64_t add_freed(uint64_t amount)
+{
+    auto *metric = reinterpret_cast<std::atomic<uint64_t>*>(&gc_num.freed);
+    return metric->fetch_add(amount, std::memory_order_relaxed);
+}
+EOF
+		if "$PREFIX/bin/clang++" -march=i686 -msse3 -mstackrealign -mfpmath=sse \
+			-std=c++17 -O2 -fPIC -shared -nostdlib -Wl,-z,defs \
+			-o "$WORK/i686-gc-atomic-probe.so" "$WORK/i686-gc-atomic-probe.cpp" \
+			2> "$WORK/i686-gc-atomic-probe.err"; then
+			echo "PASS  the Termux i686 compiler links 64-bit GC atomics without libatomic helpers"
+		else
+			echo "FAIL  the Termux i686 compiler still needs an unresolved atomic runtime helper"
+			sed 's/^/        /' "$WORK/i686-gc-atomic-probe.err" | head -10
+			patch_fail=$((patch_fail + 1))
+		fi
+	else
+		echo "FAIL  the i686 global GC metric is not declared and defined at 8-byte alignment"
+		patch_fail=$((patch_fail + 1))
+	fi
 fi
 
 # ---- what the recipe asks make to build, and what that asks for ----
@@ -997,16 +1029,39 @@ for pkg in $(grep -h '^TERMUX_PKG_DEPENDS=\|^TERMUX_PKG_BUILD_DEPENDS=' "$RECIPE
 done
 
 echo
+echo "===== Bionic futimes compatibility ====="
+futimes_fail=0
+runtime_deps=$(TERMUX_ARCH="$REHEARSAL_ARCH" bash -c \
+	'source "$1"; printf "%s" "${TERMUX_PKG_DEPENDS:-}"' _ "$RECIPE")
+case ", $runtime_deps," in
+	*,\ libandroid-utimes,*)
+		utimes_library="$PREFIX/lib/libandroid-utimes.so"
+		if [ -s "$utimes_library" ] && \
+			"$PREFIX/bin/readelf" --dyn-syms --wide "$utimes_library" 2>/dev/null |
+			awk '$4 == "FUNC" && $7 != "UND" && $8 == "futimes" { found = 1 } END { exit !found }'; then
+			echo "PASS  the recipe depends on libandroid-utimes and the ABI exports futimes"
+		else
+			echo "FAIL  libandroid-utimes or its futimes export is missing for $REHEARSAL_ARCH"
+			futimes_fail=1
+		fi
+		;;
+	*)
+		echo "FAIL  Julia's runtime dependencies omit libandroid-utimes"
+		futimes_fail=1
+		;;
+esac
+
+echo
 echo "===== summary ====="
-printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s loader_arch=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s llvm_patch=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
-	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$loader_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$llvm_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
+printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s loader_arch=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s llvm_patch=%s resolution=%s triplet=%s sonames=%s repo_failures=%s futimes=%s\n' \
+	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$loader_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$llvm_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail" "$futimes_fail"
 if [ "$patch_fail" -gt 0 ] || [ "$endian_fail" -gt 0 ] || [ "$goal_fail" -gt 0 ] || [ "$pipe_fail" -gt 0 ] || [ "$PRE_RC" != 0 ] || [ "$CONF_RC" != 0 ] \
 	|| [ "$make_user_fail" -gt 0 ] || [ "$inc_fail" -gt 0 ] || [ "$loader_fail" -gt 0 ] || [ "$dep_fail" -gt 0 ] \
 	|| [ "$lbt_fail" -gt 0 ] || [ "$lbt_pic_fail" -gt 0 ] \
 	|| [ "$ext_fail" -gt 0 ] || [ "$dep_patch_fail" -gt 0 ] || [ "$llvm_patch_fail" -gt 0 ] || [ "$lib_fail" -gt 0 ] \
-	|| [ "$triplet_fail" -gt 0 ] || [ "$soname_fail" -gt 0 ] || [ "$repo_fail" -gt 0 ]; then
+	|| [ "$triplet_fail" -gt 0 ] || [ "$soname_fail" -gt 0 ] || [ "$repo_fail" -gt 0 ] || [ "$futimes_fail" -gt 0 ]; then
 	echo "GATE: FAIL — fix the recipe before launching any build"
 	exit 5
 fi
-echo "GATE: PASS (every package and bundled-dependency patch applies, including the pinned LLVM rtdyld patch; endianness settles little-endian; recipe goals need no network downloads; configure produces a valid Make.user; Julia's loader trampoline and libblastrampoline architecture checks pass; system dependencies and sonames resolve)"
+echo "GATE: PASS (every package and bundled-dependency patch applies, including the pinned LLVM rtdyld patch; endianness settles little-endian; recipe goals need no network downloads; configure produces a valid Make.user; Julia's loader trampoline and libblastrampoline architecture checks pass; system dependencies, Bionic futimes and sonames resolve)"
 exit 0

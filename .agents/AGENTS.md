@@ -23,6 +23,22 @@ fuente de verdad sobre qué versión está publicada y qué pruebas han pasado;
   backends upstream puede estrecharse a la CPU Termux nativa; CMake reconfigura
   el árbol antes de continuar. No declares esa reanudación validada hasta ver
   guardar/restaurar el checkpoint en Actions.
+- En `.github/workflows/build-multiarch-packages.yml`, elegir
+  `architecture=x86_64` ejecuta solo x86_64. Usa `architecture=all` para crear
+  los cuatro jobs (`aarch64`, `arm`, `i686`, `x86_64`) en paralelo; el smoke
+  final Android espera a que todos pasen. Si se reutiliza un run histórico de
+  rootfs sin artefacto AArch64, el builder usa el fixture ARM64 fijado por SHA
+  en `.github/actions/termux-builder/action.yml`.
+- Bionic añadió `futimes` en API 26, pero Termux aún admite API 24. Julia llama
+  `futimes` desde `Base.Filesystem.touch`; declara `libandroid-utimes` como
+  dependencia de runtime y carga la biblioteca desde `libjulia-internal.so`.
+  Al adaptar artefactos antiguos, verifica tanto `Depends` del `.deb` como
+  `DT_NEEDED` y vuelve a generar Pacman, el bundle y todos sus checksums.
+- El fallo i686 `__atomic_compare_exchange` puede surgir de la alineación de
+  los contadores globales de GC en x86 de 32 bits. Mantén la alineación de 8
+  bytes en la declaración y definición del global `gc_num`, sin cambiar la
+  alineación ni el tamaño de `jl_gc_num_t`, para preservar su ABI. El gate
+  i686 debe enlazar un probe C++ con `-z defs` antes del build pesado.
 - El runner ARM64 de CI valida ELF, linker y ABI Bionic sobre kernel Linux. No
   equivale a una prueba de Android físico ni de su kernel.
 - Conserva las diferencias entre la release estable y la candidata Bionic.

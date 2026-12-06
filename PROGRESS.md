@@ -2061,3 +2061,39 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   packages, so its dependency-reality section correctly reports those missing;
   the matching no-compile gate must be rerun in the real Termux prefix on
   Actions before the next ARM compilation. Neither 32-bit ABI is supported yet.
+
+## 2026-12-06 — preparar la matriz completa ARMv7/i686
+
+- El run x86_64 [`47618569952`](https://github.com/Leonisaurov/julia-termux/actions/runs/47618569952)
+  completó el `.deb`, el archivo Pacman, Julia + BLAS y el smoke nativo del
+  emulador Android (API 35). Subió `julia-termux-x86_64`, SHA256 del artefacto
+  `d4efa4be1d0a13ea5e95e33c0c68a4ad1dc96359d65ff094f194a13d707e7698`.
+  Ese run seleccionó solo x86_64; ARMv7 no se programa automáticamente si se
+  solicita una arquitectura individual. La opción `all` sí crea los cuatro
+  jobs en paralelo y espera al emulador después de todos.
+- El último ARMv7 completo (`47616359080`) superó compilación y sysimage, pero
+  falló cuando Julia llamó `futimes`; Bionic lo incorporó en API 26 y Termux
+  aún soporta API 24. Añadí `libandroid-utimes` como dependencia común y hago
+  que `libjulia-internal.so` cargue su DSO mediante `DT_NEEDED`. El hook parchea
+  tanto el prefijo que usa el smoke como el payload después de elf-cleaner.
+  Las reutilizaciones AArch64 y x86_64 actualizan también el `.deb`, Pacman,
+  el bundle y los checksums sin volver a compilar Julia/LLVM. El smoke ejecuta
+  `Base.Filesystem.touch` tanto en el builder como en Android.
+- El build i686 [`47611179461`](https://github.com/Leonisaurov/julia-termux/actions/runs/47611179461)
+  falló al enlazar con `__atomic_compare_exchange` desde los atomics de 64 bits
+  de los contadores globales del GC. La adaptación de CI fija en 8 bytes el
+  alineamiento de la instancia global `gc_num` en i686, sin cambiar el layout
+  ni el tamaño de `jl_gc_num_t`; migra el checkpoint quitando los dos objetos
+  GC afectados, y el gate enlaza un probe C++ con `-z defs` antes de LLVM.
+  Esta adaptación se contrastó con el parche de Julia que mantiene TUR para
+  32-bit, adaptándolo al tipo/archivo de Julia 1.12.6.
+- La raíz AArch64 del run `47551166627` no tiene artefacto subido; el builder
+  usa en su lugar el fixture AArch64 ya fijado por SHA. Los rootfs verificados
+  ARM, i686 y x86_64 siguen viniendo de ese run.
+- Referencias: [Bionic API status](https://android.googlesource.com/platform/bionic/+/HEAD/docs/status.md),
+  [Termux libandroid-utimes](https://github.com/termux/libandroid-utimes) y
+  [TUR Julia 32-bit fixes](https://github.com/termux-user-repository/tur/blob/master/tur-on-device/julia/0004-arch-specific-fixes.patch).
+  `bash scripts/lint-workflows.sh`, `bash scripts/check-architecture-config.sh`,
+  `bash -n` y `git diff --check` pasan localmente. Los gates en los prefijos
+  Termux de CI y las builds ARMv7/i686 aún están pendientes; estas ABI siguen
+  siendo experimentales hasta que pasen el `.deb`, Pacman y los smoke.

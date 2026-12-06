@@ -14,7 +14,7 @@ TERMUX_PKG_HOSTBUILD=false
 # versioned soname, while Julia's source asks the loader for the glibc-style
 # versioned names by literal - see termux_link_soname_aliases below, which
 # derives the aliases from the source rather than from this comment.
-TERMUX_PKG_DEPENDS="7zip, ca-certificates, curl, libc++, libgit2, libgmp, libmpfr, libnghttp2, libopenblas, libssh2, openssl, pcre2, zlib"
+TERMUX_PKG_DEPENDS="7zip, ca-certificates, curl, libandroid-utimes, libc++, libgit2, libgmp, libmpfr, libnghttp2, libopenblas, libssh2, openssl, pcre2, zlib"
 # Termux does not publish SuiteSparse for its 32-bit ARM or x86 repositories.
 # Julia can build its pinned SuiteSparse from source there; the 64-bit Termux
 # repositories provide the compatible system package, which keeps those builds
@@ -528,4 +528,38 @@ termux_step_pre_massage() {
 	_prune_foreign share/man/man1 'julia*'
 	_prune_foreign share/metainfo 'julia*'
 	_prune_foreign share/applications 'julia*'
+}
+
+# Julia's Base.Filesystem.touch calls futimes through ccall(:futimes). Bionic
+# added futimes in API 26, while Termux supports devices from API 24. The
+# libandroid-utimes runtime package supplies that symbol on every Termux ABI.
+# Add it as a direct dependency of the packaged runtime and load it globally
+# with Julia's main DSO so ccall(:futimes) resolves without an environment
+# preload. Patch both the live prefix (used by the build-time Julia smoke) and
+# the massaged package tree. This runs after termux_step_massage/elf-cleaner and
+# before either package format is created, so the injected DT_NEEDED survives.
+termux_step_post_massage() {
+	local _lib
+	local -a _libs=(
+		"${TERMUX_PREFIX}/lib/julia/libjulia-internal.so.${TERMUX_PKG_VERSION}"
+		"${TERMUX_PKG_MASSAGEDIR}/${TERMUX_PREFIX_CLASSICAL}/lib/julia/libjulia-internal.so.${TERMUX_PKG_VERSION}"
+	)
+	local _needed
+	[ -s "${TERMUX_PREFIX}/lib/libandroid-utimes.so" ] ||
+		termux_error_exit "libandroid-utimes did not install its runtime library"
+	for _lib in "${_libs[@]}"; do
+		[ -s "${_lib}" ] || termux_error_exit "Julia runtime is missing ${_lib}"
+		_needed=$(patchelf --print-needed "${_lib}") ||
+			termux_error_exit "could not inspect libjulia-internal DT_NEEDED entries"
+		if ! grep -Fqx 'libandroid-utimes.so' <<<"${_needed}"; then
+			patchelf --add-needed libandroid-utimes.so "${_lib}" ||
+				termux_error_exit "could not add libandroid-utimes.so to libjulia-internal"
+		fi
+		_needed=$(patchelf --print-needed "${_lib}") ||
+			termux_error_exit "could not verify libjulia-internal DT_NEEDED entries"
+		grep -Fqx 'libandroid-utimes.so' <<<"${_needed}" ||
+			termux_error_exit "libjulia-internal does not need libandroid-utimes.so after patching"
+	done
+	echo "post-massage: live and packaged libjulia-internal load libandroid-utimes.so for Bionic futimes"
+	unset _lib _libs _needed
 }
