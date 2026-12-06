@@ -168,6 +168,11 @@ USE_SYSTEM_LIBSUITESPARSE := ${TERMUX_JULIA_USE_SYSTEM_SUITESPARSE}
 USE_SYSTEM_BLAS := 1
 USE_SYSTEM_LAPACK := 1
 USE_SYSTEM_LIBM := 1
+# The build generates the sysimage with Julia before post-massage runs.
+# That precompile calls ccall(:futimes), absent from Bionic API 24/25. Force
+# Termux's libandroid-utimes into the shared runtime at link time so its symbol
+# is globally visible during build-time precompile as well as after packaging.
+OSLIBS += -Wl,--no-as-needed -landroid-utimes -Wl,--as-needed
 # No libgcc_s/libstdc++/libgfortran to bundle on Bionic.
 USE_SYSTEM_CSL := 1
 
