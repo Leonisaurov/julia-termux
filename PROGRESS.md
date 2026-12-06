@@ -2097,3 +2097,27 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   `bash -n` y `git diff --check` pasan localmente. Los gates en los prefijos
   Termux de CI y las builds ARMv7/i686 aún están pendientes; estas ABI siguen
   siendo experimentales hasta que pasen el `.deb`, Pacman y los smoke.
+
+## 2026-12-06 — velocidad de CI y smoke corregido
+
+- Revisé la ruta de build publicada por Termux y la receta Julia de TUR. Termux cruza
+  paquetes generales con su toolchain NDK; la receta de Julia de TUR declara
+  explícitamente que no admite cross-compiling y se construye en el dispositivo.
+  Por eso mantengo ejecución Bionic nativa para las cuatro ABI en vez de introducir
+  una ruta cruzada de Julia no validada.
+- El log del build x86_64 `47618569952` demuestra que zram sí funciona: cargó
+  swap zstd de 16 GB con prioridad 100, y la compilación usó los 4 vCPU (no `-j1`).
+  Esa build Julia/LLVM tomó aproximadamente 62 minutos. La matriz es paralela por
+  ABI; ARMv7 e i686 compilan sobre kernels compatibles sin QEMU.
+- El run de matriz `47627306461` se inició antes del arreglo del smoke: AArch64
+  y x86_64 pasan arquitectura, dependencias y carga dinámica, pero el test llama
+  incorrectamente `touch(::IOStream)`. Corregí la prueba para usar
+  `Base.Filesystem.open`/ `touch(::Base.Filesystem.File)`; el código actualizado
+  está en la rama y tendrá que validarse en una nueva ejecución. ARMv7 e i686 siguen
+  compilando en esa ejecución; no se cancelan.
+- La expansión de cachés Julia `47626650231` terminó con éxito. El siguiente
+  intento de matriz usará el smoke corregido y conservará el paquete compilado en
+  la caché aunque falle un smoke posterior.
+- Fuentes contrastadas: [Termux: construcción de paquetes](https://github.com/termux/termux-packages/wiki/Building-packages),
+  [receta Julia de TUR](https://github.com/termux-user-repository/tur/blob/master/tur-on-device/julia/build.sh)
+  y [guía oficial de build de Julia](https://docs.julialang.org/en/v1/devdocs/build/build/).
