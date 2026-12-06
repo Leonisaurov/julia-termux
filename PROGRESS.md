@@ -1863,3 +1863,28 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   caches, or the successful x86_64 build. The four rootfs/preflight gates prove
   target userland execution only; they do not prove Julia runtime support on an
   ABI.
+
+## 2026-12-06 — ARMv7 Android softfp candidate
+
+- The ARMv7 candidate now describes Termux's actual `armeabi-v7a` ABI. The
+  Julia triplet is `armv7l-linux-androideabi-cxx11`; the compiler retains VFP/
+  NEON instructions while C calls use the Android softfp core-register
+  convention. The hard-float Linux classifier remains unchanged. A separate
+  guard avoids compiling ARM `.ARM.exidx` registration while this package
+  disables libunwind.
+- Android's NDK ABI guide and Termux's own toolchain setup confirm that
+  `armeabi-v7a` uses `-mfloat-abi=softfp`: `float` values travel in integer
+  registers and `double` values in integer register pairs, while floating-point
+  instructions remain available. Julia's ARM developer guide's warning about
+  unsupported soft-float is why this remains an experimental candidate until
+  the actual C↔Julia ABI smoke passes.
+- Replayed all 33 top-level Julia package patches against a clean Julia 1.12.6
+  source tarball. The normalizer now returns the expected ARMv7, aarch64 and
+  i686 Termux triplets; the GNU hard-float normalization remains unchanged.
+  `scripts/lint-workflows.sh`, `scripts/check-architecture-config.sh`, shell
+  syntax checks and `git diff --check` pass.
+- No Julia/LLVM compilation or ARMv7 runtime test has passed yet. The candidate
+  adds a bounded C↔Julia smoke for `Float32`, `Float64`, a by-value struct and
+  callbacks. It must pass the no-compile recipe gate in the hosted Termux
+  prefix, then the package build and runtime smoke, before ARMv7 can be called
+  supported or published.

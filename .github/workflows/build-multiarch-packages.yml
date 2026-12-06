@@ -40,6 +40,11 @@ on:
         options:
           - termux-native
           - upstream-full
+      termux_packages_commit:
+        description: Optional immutable termux-packages commit (40 hex digits), for a reviewed checkpoint migration
+        type: string
+        required: false
+        default: ''
       reuse_aarch64_run_id:
         description: Reuse the validated aarch64 Julia package artifact from this successful factory run
         type: string
@@ -362,9 +367,19 @@ jobs:
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}
         id: tp
         shell: bash
+        env:
+          TERMUX_PACKAGES_COMMIT: ${{ inputs.termux_packages_commit }}
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/termux/termux-packages "$RUNNER_TEMP/tp"
+          if [[ -n "$TERMUX_PACKAGES_COMMIT" ]]; then
+            [[ "$TERMUX_PACKAGES_COMMIT" =~ ^[[:xdigit:]]{40}$ ]] || {
+              echo "termux_packages_commit must be a full 40-digit commit SHA" >&2
+              exit 2
+            }
+            git -C "$RUNNER_TEMP/tp" fetch --depth 1 origin "$TERMUX_PACKAGES_COMMIT"
+            git -C "$RUNNER_TEMP/tp" checkout --detach FETCH_HEAD
+          fi
           echo "sha=$(git -C "$RUNNER_TEMP/tp" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           rm -rf "$RUNNER_TEMP/tp/packages/$PKG"
           cp -a "packages/$PKG" "$RUNNER_TEMP/tp/packages/$PKG"
@@ -391,11 +406,9 @@ jobs:
       # supported termux-packages `-c` mode. Skip this large restore if a verified
       # package already exists.
       # The two exact legacy keys migrate LLVM work from runs 47472890401 (ARMv7)
-      # and 47472880420 (i686). Termux-packages advanced afterward, but comparison
-      # of each saved revision to f1a82df showed changes only in unrelated package
-      # recipes; the current Julia build dependency closures contain none of them.
-      # Pin the current repo and Packages-index stamps below. Any newer snapshot
-      # falls back to a clean build until its compatibility is reviewed.
+      # and 47472880420 (i686). ARM additionally verifies the Termux compiler and
+      # direct recipe package versions before reusing LLVM objects across a newer
+      # Packages index. The source-repository commit stays explicitly pinned.
       - name: Restore an ABI-matched in-progress Julia build
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' && steps.cache.outputs.cache-matched-key == '' }}
         id: build-state
@@ -467,25 +480,40 @@ jobs:
               # and make -c reuses already completed objects.
               resume_build=true
               echo "Restored legacy full-backend checkpoint; narrowing to $LLVM_TARGETS and resuming with -c"
-            elif [[ "$ARCH" == arm && "$restored_state_key" == julia-build-state-v2-arm-38806dad81d10f3db14d65f98252c942adf8aa7d9aebeb4bc7393e56b12c89df-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-466b3d4c3d311edc675de0514b91ce78f4334d09-ac04a250c4897810-termux-native-ARM-47472890401-1 && \
-                  "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
-                  "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
-                  "$marker_tp_sha" == 466b3d4c3d311edc675de0514b91ce78f4334d09 && \
-                  "$marker_repo_stamp" == ac04a250c4897810 && \
-                  '${{ steps.tp.outputs.sha }}' == f1a82df22a199347de0b505a9cfa1b664fa9b7a1 && \
-                  '${{ steps.tp.outputs.repo_stamp }}' == 529e36b4a09e5b55 && \
-                  "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
-              # This exact old key is the ARMv7 QEMU timeout on commit 230046d.
-              # Only the new processor_arm.cpp patch is applied before make -c.
-              patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
-                < "$GITHUB_WORKSPACE/packages/julia/src-processor_arm.cpp.patch" || {
-                  echo "Could not apply the ARM32 fix to the saved Julia checkpoint" >&2
-                  exit 2
-                }
-              rm -f "$HOME/.termux-build/julia/src/src/processor.o" "$HOME/.termux-build/julia/src/src/processor.dbg.obj"
-              printf '%s\n' "$build_fingerprint" > "$resume_marker"
-              resume_build=true
-              echo "Migrated the saved ARMv7 checkpoint; reusing its LLVM work and applying the ARM32 fix"
+            elif [[ "$ARCH" == arm && "$restored_state_key" == julia-build-state-v2-arm-38806dad81d10f3db14d65f98252c942adf8aa7d9aebeb4bc7393e56b12c89df-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-466b3d4c3d311edc675de0514b91ce78f4334d09-ac04a250c4897810-termux-native-ARM-47472890401-1 ]]; then
+              if [[ "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
+                    "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
+                    "$marker_tp_sha" == 466b3d4c3d311edc675de0514b91ce78f4334d09 && \
+                    "$marker_repo_stamp" == ac04a250c4897810 && \
+                    '${{ steps.tp.outputs.sha }}' == f1a82df22a199347de0b505a9cfa1b664fa9b7a1 && \
+                    "$marker_llvm_profile" == "$LLVM_TARGET_PROFILE" && "$marker_llvm_targets" == "$LLVM_TARGETS" ]]; then
+                if [[ '${{ steps.tp.outputs.repo_stamp }}' == 529e36b4a09e5b55 ]] || \
+                    bash "$GITHUB_WORKSPACE/.github/scripts/check-armv7-checkpoint-packages.sh" \
+                      "$GITHUB_WORKSPACE/.github/scripts/armv7-checkpoint-package-versions.txt"; then
+                  for migration_patch in src-processor_arm.cpp.patch src-abi_arm.cpp.patch src-debuginfo-unwind.cpp.patch; do
+                    patch -p1 --batch --forward -d "$HOME/.termux-build/julia/src" \
+                      < "$GITHUB_WORKSPACE/packages/julia/$migration_patch" || {
+                        echo "Could not apply $migration_patch to the saved ARMv7 checkpoint" >&2
+                        exit 2
+                      }
+                  done
+                  rm -f "$HOME/.termux-build/julia/src/src/processor.o" \
+                    "$HOME/.termux-build/julia/src/src/processor.dbg.obj" \
+                    "$HOME/.termux-build/julia/src/src/codegen.o" \
+                    "$HOME/.termux-build/julia/src/src/codegen.dbg.obj" \
+                    "$HOME/.termux-build/julia/src/src/debuginfo.o" \
+                    "$HOME/.termux-build/julia/src/src/debuginfo.dbg.obj"
+                  printf '%s\n' "$build_fingerprint" > "$resume_marker"
+                  resume_build=true
+                  echo "Migrated the ARMv7 checkpoint after verifying its Termux toolchain; patched ARM features, softfp ABI and unwind guard"
+                else
+                  echo "ARMv7 checkpoint package versions differ; starting a clean build"
+                  rm -rf "$HOME/.termux-build/julia/src"
+                fi
+              else
+                echo "ARMv7 checkpoint metadata does not match the reviewed source/toolchain; starting a clean build"
+                rm -rf "$HOME/.termux-build/julia/src"
+              fi
             elif [[ "$ARCH" == i686 && "$restored_state_key" == julia-build-state-v2-i686-cc86cdea53a9d314b6bbd768e2a0a26ad8f344bc2542193aae756ebf38397ee9-aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f-439e7e22d204baa62dc7f17abad7cf88f1ec54ea-564c5f1cea90c564-termux-native-X86-47472880420-1 && \
                   "$marker_arch" == "$ARCH" && "$marker_rootfs" == '${{ steps.rootfs.outputs.sha256 }}' && \
                   "$marker_inputs_hash" == aacfe4b2c2dd731d9ed97b1add402552aeb1d219900220e7778f20dc6c92675f && \
@@ -664,6 +692,9 @@ jobs:
               @assert get(tags(host), "libc", nothing) == "bionic"
               expected_arch = ENV["JULIA_TERMUX_EXPECTED_ARCH"]
               @assert get(tags(host), "arch", nothing) == expected_arch
+              if expected_arch == "armv7l"
+                  @assert get(tags(host), "call_abi", nothing) == "eabi"
+              end
               println("Julia HostPlatform: ", host)
               A = [1.0 2.0; 3.0 4.0]
               @assert A * A == [7.0 10.0; 15.0 22.0]
@@ -671,6 +702,16 @@ jobs:
             '
           dpkg-deb -f "$deb" Package Version Architecture
           echo "PASS  $ARCH executable .deb; ELF machine: $machine"
+          if [[ "$ARCH" == arm ]]; then
+            softfp_library="$RUNNER_TEMP/libarmv7-softfp-ccall.so"
+            bash scripts/build-armv7-softfp-ccall.sh \
+              "$PREFIX/bin/arm-linux-androideabi-clang" \
+              "$softfp_library" \
+              "$GITHUB_WORKSPACE/scripts/armv7-softfp-ccall.c"
+            timeout --signal=TERM --kill-after=10s 300s nice -n 19 \
+              "${julia_command[@]}" --startup-file=no \
+              "$GITHUB_WORKSPACE/scripts/armv7-softfp-ccall.jl" "$softfp_library"
+          fi
 
       - name: Package .deb, pacman archive, bundle and checksums
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 != 'true' }}

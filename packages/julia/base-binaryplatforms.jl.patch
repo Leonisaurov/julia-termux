@@ -9,14 +9,15 @@
              throw_libc_mismatch()
          end
      else
-@@ -576,6 +576,11 @@
+@@ -576,6 +576,12 @@
          return ""
      elseif lc === "glibc"
          return "-gnu"
 +    elseif lc === "bionic"
-+        # The canonical triplet of a bionic platform uses `-android`: it is what the C compiler
-+        # reports (`aarch64-unknown-linux-android24`; ARM adds its eabihf call ABI) and what this
-+        # port bakes into BUILD_TRIPLET, so rendering it as "-bionic" would not round trip.
++        # The canonical triplet of a Bionic platform uses `-android`: it is what the C compiler
++        # reports (`aarch64-unknown-linux-android24`) and what this port bakes into BUILD_TRIPLET.
++        # ARMv7 appends the explicit `eabi` tag for Android's softfp calling convention. Rendering
++        # Bionic as "-bionic" would not round-trip through Julia's triplet parser.
 +        return "-android"
      else
          return string("-", lc)

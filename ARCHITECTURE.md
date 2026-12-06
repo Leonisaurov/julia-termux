@@ -918,7 +918,7 @@ registran por separado:
 | `aarch64` | `aarch64-linux-android-cxx11` | paquete Termux | probado/publicado |
 | `x86_64` | `x86_64-linux-android-cxx11` | paquete Termux | falta build y smoke |
 | `i686` | `i686-linux-android-cxx11` | incluida desde la fuente de Julia | falta build y smoke |
-| `arm` | `armv7l-linux-androideabihf-cxx11` | incluida desde la fuente de Julia | falta build y smoke |
+| `arm` | `armv7l-linux-androideabi-cxx11` | incluida desde la fuente de Julia | falta build y smoke |
 
 `scripts/check-architecture-config.sh` verifica el mapping local y
 `preflight-termux-architectures.yml` comprueba el cierre de dependencias de los

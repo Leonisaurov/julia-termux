@@ -24,40 +24,37 @@
 # Bionic has no libgfortran at all, so no version is claimed, exactly as for musl.
 --- a/contrib/normalize_triplet.py
 +++ b/contrib/normalize_triplet.py
-@@ -9,6 +9,23 @@
+@@ -9,6 +9,14 @@
      print("Usage: {} <host triplet> [<gcc version>] [<cxxabi11>]".format(sys.argv[0]))
      sys.exit(1)
  
-+# Termux/Bionic port: clang on Android answers `-dumpmachine` with a four-field
-+# triple ending in "-android<api level>" (or "-androideabi<api level>" on ARMv7),
-+# which none of the tables below knows, so the match fails and this script prints
-+# its complaint to stdout. ARMv7 also uses the Clang spelling `armv7a` while
-+# Julia's platform tables use `armv7l`. Make.inc
-+# captures that stdout without looking at the exit status and base/Makefile
-+# embeds it as `const BUILD_TRIPLET`, so the sysimage build dies in
-+# binaryplatforms.jl trying to parse it.  Bionic is a Linux userland and
-+# ArtifactHub publishes no android platform, so the closest triplet this
-+# grammar can express is linux-gnu; the API level is not part of any triplet
-+# grammar, so it is dropped here rather than re-mangled one layer lower.
++# Termux/Bionic: Clang appends the Android API level to its target triple.
++# Julia's BinaryPlatforms parser has no API-level field; preserve Bionic as
++# `-android`, and preserve ARMv7's `eabi` call ABI for the softfp PCS.
 +android_triplet = bool(re.search(r"-android(?:eabi)?\d*$", sys.argv[1]))
 +if android_triplet:
 +    sys.argv[1] = re.sub(r"^armv7a-", "armv7l-", sys.argv[1])
-+    sys.argv[1] = re.sub(r"-androideabi\d*$", "-gnueabihf", sys.argv[1])
-+    sys.argv[1] = re.sub(r"-android\d*$", "-gnu", sys.argv[1])
++    sys.argv[1] = re.sub(r"-(android(?:eabi)?)(?:\d+)?$", r"-\1", sys.argv[1])
 +
  arch_mapping = {
      'x86_64': '(x86_|amd)64',
      'i686': "i\\d86",
-@@ -111,7 +124,12 @@
- # "-libgfortran5" tag at the end of the triplet, but only if it has otherwise
- # not been specified.
+@@ -30,2 +38,3 @@
+     'musl': "-musl",
++    'bionic': "-android",
+ }
+@@ -34,2 +43,3 @@
+     'eabihf': "eabihf",
++    'eabi': "eabi",
+ }
+@@ -101,2 +111,3 @@
+         'openbsd': 'unknown-openbsd',
++        'bionic': 'android',
+     }
+@@ -113,3 +124,4 @@
  if libgfortran_version == "blank_libgfortran":
 -    if len(sys.argv) >= 3:
-+    # Bionic ships no libgfortran, and a version tag here is not cosmetic:
-+    # Make.inc derives LIBGFORTRAN_VERSION from it and base/Makefile then
-+    # demands libgfortran.so.5 with no ALLOW_FAILURE, aborting julia-base on
-+    # a library that does not exist on Android.  The default below exists for
-+    # glibc toolchains whose compiler version we cannot see.
++    # Android has no libgfortran; do not infer a GNU runtime from Clang.
 +    if len(sys.argv) >= 3 and not android_triplet:
          # If there was no gfortran/gcc version passed in, default to the latest libgfortran version
          if not sys.argv[2]:

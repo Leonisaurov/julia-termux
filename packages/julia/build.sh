@@ -84,8 +84,10 @@ TERMUX_PKG_UNDEF_SYMBOLS_FILES="
 # Make.inc:1380 derives the triplet from the host compiler's -dumpmachine through
 # contrib/normalize_triplet.py. That normalizer does not preserve Bionic, and
 # clang's 32-bit ARM triple also spells the architecture `armv7a` and libc
-# `androideabi`. Build the Bionic BinaryPlatforms triplet explicitly for each
-# Termux architecture so package selection never mistakes Android for glibc.
+# `androideabi`. ARMv7 uses softfp, so the explicit `eabi` call tag is required;
+# `eabihf` would describe a different function-call ABI. Build the Bionic
+# BinaryPlatforms triplet explicitly so package selection never mistakes Android
+# for glibc.
 #
 # Keep it in the form the script would emit: arch-platform-libc[-callabi][-libgfortranN][-cxxNN].
 # No libgfortran tag on purpose: Bionic has no libgfortran, and base/Makefile asks the loader for
@@ -94,7 +96,7 @@ case "${TERMUX_ARCH:-aarch64}" in
 	aarch64) JULIA_TERMUX_TRIPLET="aarch64-linux-android-cxx11" ;;
 	x86_64) JULIA_TERMUX_TRIPLET="x86_64-linux-android-cxx11" ;;
 	i686) JULIA_TERMUX_TRIPLET="i686-linux-android-cxx11" ;;
-	arm) JULIA_TERMUX_TRIPLET="armv7l-linux-androideabihf-cxx11" ;;
+	arm) JULIA_TERMUX_TRIPLET="armv7l-linux-androideabi-cxx11" ;;
 esac
 BUILD_TRIPLET_OVERRIDE="BB_TRIPLET_LIBGFORTRAN_CXXABI=${JULIA_TERMUX_TRIPLET}"
 

@@ -1,0 +1,7 @@
+# ARM .ARM.exidx registration uses libunwind internals. Termux disables
+# libunwind for this build, so do not compile that registration path.
+--- a/src/debuginfo.cpp
++++ b/src/debuginfo.cpp
+@@ -252 +252 @@
+-#ifdef _CPU_ARM_
++#if defined(_CPU_ARM_) && !defined(JL_DISABLE_LIBUNWIND)

@@ -1,0 +1,21 @@
+# Android ARMv7 uses the base EABI calling convention with softfp: hardware
+# floating-point instructions are available, while scalar and aggregate values
+# cross the C ABI in core registers. Keep Julia's existing VFP PCS path for
+# hard-float Linux and apply the base PCS only to Android softfp builds.
+--- a/src/abi_arm.cpp
++++ b/src/abi_arm.cpp
+@@ -20 +20,3 @@
+-#  error "the Julia ARM ABI implementation requires VFP support"
++#  if !defined(__ANDROID__) || !defined(__ARM_FP) || __ARM_FP == 0
++#    error "the Julia ARM ABI implementation requires hard-float or Android softfp with VFP hardware"
++#  endif
+@@ -126,0 +129,2 @@
++    *vfp = false;
++#if defined(__ARM_PCS_VFP)
+@@ -145,0 +150,6 @@
++#else
++    // Android's softfp PCS uses core registers for arguments and returns;
++    // the target compiler still uses VFP/NEON instructions for arithmetic.
++    (void)dt;
++    (void)ctx;
++#endif

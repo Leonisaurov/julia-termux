@@ -44,7 +44,7 @@ done <<'EOF'
 aarch64 aarch64-linux-android-cxx11 1 yes
 x86_64 x86_64-linux-android-cxx11 1 yes
 i686 i686-linux-android-cxx11 0 no
-arm armv7l-linux-androideabihf-cxx11 0 no
+arm armv7l-linux-androideabi-cxx11 0 no
 EOF
 
 if [ "$fail" -ne 0 ]; then
