@@ -556,13 +556,42 @@ jobs:
           echo "TERMUX_JULIA_LLVM_TARGETS=$LLVM_TARGETS" >> "$GITHUB_ENV"
           echo "Using $TERMUX_BUILD_JOBS compile jobs on a $runner_cpus-vCPU runner"
           if [[ "$LLVM_TARGET_PROFILE" == termux-native ]]; then
-            export MAKEFLAGS="LLVM_TARGETS=$LLVM_TARGETS"
-            echo "Limiting LLVM to this Termux CPU backend: $LLVM_TARGETS"
+            # CI routes Termux make recipes through runner Bash. Bash closes
+            # inherited pipe jobserver descriptors, so LLVM's recursive make
+            # fails with "duping jobs pipe: Bad file descriptor". GNU make
+            # 4.4's FIFO jobserver survives that shell bridge and keeps the
+            # recursive LLVM build inside the same CPU limit.
+            export MAKEFLAGS="--jobserver-style=fifo LLVM_TARGETS=$LLVM_TARGETS"
+            echo "Limiting LLVM to $LLVM_TARGETS with the FIFO make jobserver"
           else
             unset MAKEFLAGS
             echo "Keeping Julia's upstream full LLVM backend set"
           fi
           . "$TERMUX_BUILDER_ENV"
+          if [[ "$LLVM_TARGET_PROFILE" == termux-native && ( "$ARCH" == arm || "$ARCH" == i686 || "$ARCH" == x86_64 ) ]]; then
+            jobserver_probe="$RUNNER_TEMP/make-jobserver-probe"
+            mkdir -p "$jobserver_probe"
+            cat > "$jobserver_probe/Makefile" <<'MAKEFILE'
+          .RECIPEPREFIX := >
+          .PHONY: all nested leaf
+          all:
+          >+$(MAKE) -f Makefile nested
+          nested:
+          >+$(MAKE) -f Makefile leaf
+          leaf:
+          >@echo "PASS nested GNU make shares the FIFO jobserver"
+          MAKEFILE
+            host_make_shell="$jobserver_probe/host-make-shell"
+            cat > "$host_make_shell" <<'SHELL'
+          #!/data/data/com.termux/files/usr/bin/bash
+          unset LD_PRELOAD LD_LIBRARY_PATH
+          exec "$TERMUX_BUILDER_HOSTBIN/bash" "$@"
+          SHELL
+            chmod 755 "$host_make_shell"
+            MAKEFLAGS="--jobserver-style=fifo LLVM_TARGETS=$LLVM_TARGETS" \
+              "$PREFIX/bin/make" -j2 "SHELL=$host_make_shell" \
+              -C "$jobserver_probe" all
+          fi
           if [[ "$ARCH" == i686 ]]; then
             # The x86_64 host GCC builds Julia's host-only Flisp generator, but
             # Termux's prefix is first on PATH and its `as` is LLVM's assembler.
