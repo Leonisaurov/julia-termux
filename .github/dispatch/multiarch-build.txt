@@ -1,2 +1,1 @@
-Opt-in trigger for the four-ABI Julia Termux package build.
-Edit this file to start a run on codex/bionic-artifacts-20261130.
+Run the full aarch64, arm, i686, and x86_64 matrix after the File-based futimes smoke fix. Queued safely behind active run 47627306461. Trigger 2026-12-06T08:53:08.584Z
