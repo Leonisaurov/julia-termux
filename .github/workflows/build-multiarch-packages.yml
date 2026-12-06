@@ -177,6 +177,7 @@ jobs:
         uses: ./.github/actions/termux-builder
         with:
           architecture: ${{ matrix.arch }}
+          execution-profile: ${{ env.EXECUTION_PROFILE }}
           bionic-rootfs: ${{ steps.rootfs.outputs.archive }}
           bionic-rootfs-sha256: ${{ steps.rootfs.outputs.sha256 }}
           recipe: ${{ env.RECIPE }}

@@ -136,6 +136,20 @@ for patch in $(find "$REPO_ROOT/packages/$PKG" -mindepth 1 -maxdepth 1 \
 done
 echo "-- $applied_count patch file(s) applied against $(basename "$SRCDIR") --"
 
+# libdl.dllist() is used by BinaryPlatforms to detect compiler runtimes during
+# Base sysimage construction. Android Bionic permits dlpi_name == NULL for the
+# main executable; Julia 1.12.6's upstream callback passed that pointer straight
+# to unsafe_string(), which aborts bootstrap with "cannot convert NULL to string".
+echo
+echo "===== Bionic dl_iterate_phdr null-name handling ====="
+if grep -Eq 'di\.name[[:space:]]*==[[:space:]]*C_NULL.*unsafe_string\(di\.name\)' \
+	"$SRCDIR/base/libdl.jl"; then
+	echo "PASS  libdl callback handles a NULL dlpi_name before unsafe_string"
+else
+	echo "FAIL  libdl callback still passes a possibly NULL dlpi_name to unsafe_string"
+	patch_fail=$((patch_fail + 1))
+fi
+
 # ---- what the recipe asks make to build, and what that asks for ----
 # Run 37891178350 compiled everything, precompiled every stdlib, and then died
 # one target later: the recipe's `make install` pulls Julia's HTML docs, whose

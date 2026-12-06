@@ -18,6 +18,10 @@ inputs:
     description: Termux repository architecture (aarch64, arm, i686, or x86_64).
     required: false
     default: aarch64
+  execution-profile:
+    description: Target userspace execution mode (native or qemu).
+    required: false
+    default: native
   bionic-rootfs:
     description: Optional verified Android Bionic rootfs tarball; defaults to the pinned aarch64 fixture.
     required: false
@@ -176,6 +180,7 @@ runs:
       shell: bash
       env:
         ARCH: ${{ inputs.architecture }}
+        EXECUTION_PROFILE: ${{ inputs.execution-profile }}
       run: |
         set -uo pipefail
         ROOT=/data/data/com.termux/files/usr
@@ -206,7 +211,52 @@ runs:
           arm) target_qemu=$(command -v qemu-arm-static || true) ;;
           i686) target_qemu=$(command -v qemu-i386-static || true) ;;
         esac
-        if [ -n "$target_qemu" ]; then
+        if [[ "$EXECUTION_PROFILE" == native && ( "$ARCH" == arm || "$ARCH" == i686 ) ]]; then
+          # These runner kernels can execute 32-bit Bionic tools directly, but
+          # apt's launcher is intermittently treated as a host shell script
+          # (wrong ELF class / ENOEXEC).  The prefix is intentionally offline
+          # and every package was already extracted and seeded above, so model
+          # the one apt install termux-packages performs by checking that exact
+          # package in the target dpkg database.  The shim stays inside this
+          # ephemeral CI prefix; phones keep the real Termux apt binary.
+          cat > "$ROOT/bin/apt" <<'APT_SHIM'
+        #!/usr/bin/bash
+        set -euo pipefail
+        ROOT="${TERMUX_BUILDER_ROOT:-/data/data/com.termux/files/usr}"
+        [[ "${1:-}" == install ]] || { echo "CI apt shim supports only install" >&2; exit 2; }
+        shift
+        requested=()
+        while (($#)); do
+          case "$1" in
+            -y|--yes|--no-install-recommends) shift ;;
+            --) shift; requested+=("$@"); break ;;
+            -*) echo "unsupported CI apt option: $1" >&2; exit 2 ;;
+            *) requested+=("$1"); shift ;;
+          esac
+        done
+        ((${#requested[@]} > 0)) || { echo "CI apt shim received no packages" >&2; exit 2; }
+        for package in "${requested[@]}"; do
+          awk -v wanted="$package" 'BEGIN { RS=""; FS="\n" }
+            { name=""; installed=0
+              for (i=1; i<=NF; i++) {
+                if ($i == "Package: " wanted) name=wanted
+                if ($i == "Status: install ok installed") installed=1
+              }
+              if (name == wanted && installed) found=1
+            }
+            END { exit !found }' "$ROOT/var/lib/dpkg/status" || {
+              echo "CI prefix package is not installed: $package" >&2; exit 100;
+            }
+        done
+        [[ -x "$ROOT/bin/termux-elf-cleaner" ]] || {
+          echo "termux-elf-cleaner executable is missing from the CI prefix" >&2; exit 100;
+        }
+        echo "All requested packages are already installed in the offline Termux prefix."
+        APT_SHIM
+          chmod +x "$ROOT/bin/apt"
+          PATH="$ROOT/bin:$host_path" "$ROOT/bin/apt" install -y termux-elf-cleaner \
+            > "$RUNNER_TEMP/apt-elfcleaner.log" 2>&1 || rc=$?
+        elif [ -n "$target_qemu" ]; then
           "$target_qemu" -L / \
             -E "LD_PRELOAD=$ROOT/lib/libtermux-exec.so" \
             -E "PATH=$ROOT/bin:$host_path" -E "TMPDIR=$ROOT/tmp" \

@@ -1,0 +1,15 @@
+--- a/base/libdl.jl
++++ b/base/libdl.jl
+@@ -280,7 +280,10 @@
+     # This callback function called by dl_iterate_phdr() on Linux and BSD's
+     # DL_ITERATE_PHDR(3) on freebsd
+     function dl_phdr_info_callback(di::dl_phdr_info, size::Csize_t, dynamic_libraries::Array{String,1})
+-        name = unsafe_string(di.name)
++        # Bionic may report NULL for the main executable's dlpi_name.  Keep the
++        # entry empty so dllist() can discard it below instead of throwing while
++        # Julia is bootstrapping BinaryPlatforms.
++        name = di.name == C_NULL ? "" : unsafe_string(di.name)
+         push!(dynamic_libraries, name)
+         return Cint(0)
+     end
+ end

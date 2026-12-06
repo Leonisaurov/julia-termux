@@ -1925,3 +1925,33 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   `47551166627` and termux-packages commit
   `f1a82df22a199347de0b505a9cfa1b664fa9b7a1`. ARMv7 remains experimental until
   the executable package and C↔Julia softfp smoke pass.
+
+## 2026-12-06 — ARMv7 Base sysimage NULL loader name
+
+- The next full ARMv7 build (`47597161363`) now linked `libjulia.so`,
+  `libjulia-internal.so` and `libjulia-codegen.so`; it reached Base sysimage
+  bootstrap and failed in `binaryplatforms.jl` with `cannot convert NULL to
+  string`. This confirms the trampoline omission is fixed and exposes the next
+  independent Bionic issue.
+- Julia 1.12.6 `base/libdl.jl` calls `unsafe_string(di.name)` unconditionally
+  inside its `dl_iterate_phdr` callback. Android Bionic documents
+  `dlpi_name` as nullable and its static implementation explicitly supplies
+  NULL for the main executable ([Bionic source](https://android.googlesource.com/platform/bionic/%2B/ab44f52/libc/bionic/dl_iterate_phdr_static.c),
+  [Bionic `link.h`](https://android.googlesource.com/platform/bionic/%2B/refs/heads/main/libc/include/link.h)).
+  The recipe patch now maps a NULL name to an empty string, which Julia's
+  `dllist()` already filters. The no-compile rehearsal checks that the guard is
+  present after patch application.
+- Two ARM gate retries (`47600664284`, `47600976864`) failed before reaching
+  the Bionic probe: invoking 32-bit `apt` directly on the native ARM64 runner
+  intermittently returned `wrong ELF class` and a shell `Syntax error`. The
+  materialised CI prefix is deliberately offline and its full package closure
+  is already extracted and recorded as installed, so native `arm`/`i686` now
+  use a narrow host-side apt shim that verifies the requested package against
+  that dpkg database. QEMU and 64-bit runs retain the real Termux apt. This
+  shim is confined to disposable CI prefixes; Termux devices still use apt.
+- Local validation: workflow lint, all four ABI configuration checks, shell
+  syntax, patch application against the exact Julia 1.12.6 source file, and a
+  positive test of the offline apt shim passed. The Bionic runtime probe has
+  not yet run; the next gate must pass prefix materialisation, report the
+  `dl_iterate_phdr` null-name count, and pass the recipe gate before another
+  cached ARMv7 continuation is started.
