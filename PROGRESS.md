@@ -1988,3 +1988,17 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   still need to run on Actions before this workaround is accepted.
 - ARMv7 remains experimental: no executable package or C↔Julia ABI smoke has
   passed yet. Do not advertise or publish it until those gates are green.
+
+## 2026-12-06 — ARMv7 host apt-shim determinism
+
+- The first resumed build after the math fallback (`47606540805`) stopped in
+  prefix materialisation, before restoring or compiling the Julia checkpoint.
+  The offline apt shim ran `awk` with the Termux prefix first on `PATH`, so one
+  ARM64 runner selected the ARMv7 Bionic `awk` and failed with `Exec format
+  error`. The preceding gate-only runner happened to execute that tool, which
+  made this failure runner-dependent.
+- The shim now calls the host `/usr/bin/awk` explicitly when reading the
+  target dpkg status database. This is only a CI prefix check; package content
+  and Termux's on-device apt are unchanged. The failure cost about 2m20s and
+  did not touch the saved Julia/LLVM checkpoint. Re-run the ARM gate before
+  resuming the existing checkpoint.
