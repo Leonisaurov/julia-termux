@@ -1940,7 +1940,8 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   [Bionic `link.h`](https://android.googlesource.com/platform/bionic/%2B/refs/heads/main/libc/include/link.h)).
   The recipe patch now maps a NULL name to an empty string, which Julia's
   `dllist()` already filters. The no-compile rehearsal checks that the guard is
-  present after patch application.
+  present after patch application. The reviewed ARM checkpoint migration also
+  applies this new source patch before continuing `make -c`.
 - Two ARM gate retries (`47600664284`, `47600976864`) failed before reaching
   the Bionic probe: invoking 32-bit `apt` directly on the native ARM64 runner
   intermittently returned `wrong ELF class` and a shell `Syntax error`. The
