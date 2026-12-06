@@ -1,6 +1,13 @@
 name: Build Julia Termux executable packages by ABI
 
 on:
+  # Opt-in, credential-free trigger for this development branch. A normal push
+  # does not compile Julia; only changing this marker starts the full ABI matrix.
+  push:
+    branches:
+      - codex/bionic-artifacts-20261130
+    paths:
+      - .github/dispatch/multiarch-build.txt
   workflow_dispatch:
     inputs:
       rootfs_run_id:
@@ -66,10 +73,10 @@ concurrency:
 
 jobs:
   bionic-preflight:
-    if: ${{ inputs.rootfs_run_id == '' }}
+    if: ${{ inputs.rootfs_run_id == '' && github.event_name != 'push' }}
     uses: ./.github/workflows/probe-multiarch-bionic.yml
     with:
-      architecture: ${{ inputs.architecture }}
+      architecture: ${{ inputs.architecture || 'all' }}
       probe_arm32_on_arm64: ${{ inputs.execution_profile == 'native' }}
     permissions:
       contents: read
@@ -77,7 +84,7 @@ jobs:
   build:
     name: Build Julia .deb for ${{ matrix.arch }}
     needs: bionic-preflight
-    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '') }}
+    if: ${{ !cancelled() && (needs.bionic-preflight.result == 'success' || inputs.rootfs_run_id != '' || github.event_name == 'push') }}
     # Use matching Linux 64-bit kernels for 32-bit Android userlands. The
     # opt-in QEMU profile retains the previous x86_64 emulation route.
     runs-on: ${{ (matrix.arch == 'aarch64' || (matrix.arch == 'arm' && inputs.execution_profile != 'qemu')) && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
@@ -88,14 +95,14 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        arch: ${{ fromJSON((inputs.architecture == '' || inputs.architecture == 'all') && '["aarch64","arm","i686","x86_64"]' || format('["{0}"]', inputs.architecture)) }}
+        arch: ${{ fromJSON((inputs.architecture == '' || inputs.architecture == null || inputs.architecture == 'all') && '["aarch64","arm","i686","x86_64"]' || format('["{0}"]', inputs.architecture)) }}
     env:
       ARCH: ${{ matrix.arch }}
       RECIPE: packages/julia/build.sh
       PKG: julia
-      REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '' }}
-      REUSE_X86_64: ${{ matrix.arch == 'x86_64' && inputs.reuse_x86_64_run_id != '' }}
-      REUSE_PACKAGE: ${{ (matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id != '') || (matrix.arch == 'x86_64' && inputs.reuse_x86_64_run_id != '') }}
+      REUSE_AARCH64: ${{ matrix.arch == 'aarch64' && (inputs.reuse_aarch64_run_id != '' || github.event_name == 'push') }}
+      REUSE_X86_64: ${{ matrix.arch == 'x86_64' && (inputs.reuse_x86_64_run_id != '' || github.event_name == 'push') }}
+      REUSE_PACKAGE: ${{ (matrix.arch == 'aarch64' && (inputs.reuse_aarch64_run_id != '' || github.event_name == 'push')) || (matrix.arch == 'x86_64' && (inputs.reuse_x86_64_run_id != '' || github.event_name == 'push')) }}
       JULIA_TERMUX_CI_HOST_FLISP: ${{ (matrix.arch == 'x86_64' || matrix.arch == 'i686') && '1' || '0' }}
       LLVM_TARGET_PROFILE: ${{ inputs.llvm_target_profile || 'termux-native' }}
       LLVM_TARGETS: ${{ inputs.llvm_target_profile == 'upstream-full' && 'upstream-default' || matrix.arch == 'aarch64' && 'AArch64' || matrix.arch == 'arm' && 'ARM' || 'X86' }}
@@ -133,7 +140,7 @@ jobs:
         with:
           name: termux-bionic-rootfs-${{ matrix.arch }}
           path: ${{ runner.temp }}/bionic-rootfs
-          run-id: ${{ inputs.rootfs_run_id || github.run_id }}
+          run-id: ${{ inputs.rootfs_run_id || (github.event_name == 'push' && '47551166627') || github.run_id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify the rootfs and target execution mode
@@ -308,7 +315,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id || (github.event_name == 'push' && '46811238184') || '' }}
         run: |
           set -euo pipefail
           # This is the validated factory bundle whose Julia runtime and native
@@ -349,14 +356,14 @@ jobs:
         with:
           name: julia-termux-factory-r9
           path: ${{ runner.temp }}/aarch64-reuse
-          run-id: ${{ inputs.reuse_aarch64_run_id }}
+          run-id: ${{ inputs.reuse_aarch64_run_id || (github.event_name == 'push' && '46811238184') || '' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify and stage the reused AArch64 package
         if: ${{ !inputs.gate_only && env.REUSE_AARCH64 == 'true' }}
         shell: bash
         env:
-          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.reuse_aarch64_run_id || (github.event_name == 'push' && '46811238184') || '' }}
           SOURCE_COMMIT: ${{ steps.reuse.outputs.source_sha }}
           SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse.outputs.artifact_digest }}
         run: |
@@ -398,7 +405,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          SOURCE_RUN_ID: ${{ inputs.reuse_x86_64_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.reuse_x86_64_run_id || (github.event_name == 'push' && '47618569952') || '' }}
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN_ID" == 47618569952 ]] || {
@@ -436,14 +443,14 @@ jobs:
         with:
           name: julia-termux-x86_64
           path: ${{ runner.temp }}/x86_64-reuse
-          run-id: ${{ inputs.reuse_x86_64_run_id }}
+          run-id: ${{ inputs.reuse_x86_64_run_id || (github.event_name == 'push' && '47618569952') || '' }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Repackage and stage the reused x86_64 executable
         if: ${{ !inputs.gate_only && env.REUSE_X86_64 == 'true' }}
         shell: bash
         env:
-          SOURCE_RUN_ID: ${{ inputs.reuse_x86_64_run_id }}
+          SOURCE_RUN_ID: ${{ inputs.reuse_x86_64_run_id || (github.event_name == 'push' && '47618569952') || '' }}
           SOURCE_COMMIT: ${{ steps.reuse_x86_64.outputs.source_sha }}
           SOURCE_ARTIFACT_DIGEST: ${{ steps.reuse_x86_64.outputs.artifact_digest }}
         run: |
@@ -481,7 +488,7 @@ jobs:
         id: tp
         shell: bash
         env:
-          TERMUX_PACKAGES_COMMIT: ${{ inputs.termux_packages_commit }}
+          TERMUX_PACKAGES_COMMIT: ${{ inputs.termux_packages_commit || (github.event_name == 'push' && 'f1a82df22a199347de0b505a9cfa1b664fa9b7a1') || '' }}
         run: |
           set -euo pipefail
           git clone --depth 1 https://github.com/termux/termux-packages "$RUNNER_TEMP/tp"
@@ -915,7 +922,7 @@ jobs:
         if: ${{ !inputs.gate_only }}
         shell: bash
         env:
-          SOURCE_RUN_ID: ${{ matrix.arch == 'aarch64' && inputs.reuse_aarch64_run_id || matrix.arch == 'x86_64' && inputs.reuse_x86_64_run_id || '' }}
+          SOURCE_RUN_ID: ${{ matrix.arch == 'aarch64' && (inputs.reuse_aarch64_run_id || (github.event_name == 'push' && '46811238184')) || matrix.arch == 'x86_64' && (inputs.reuse_x86_64_run_id || (github.event_name == 'push' && '47618569952')) || '' }}
           SOURCE_COMMIT: ${{ matrix.arch == 'aarch64' && steps.reuse.outputs.source_sha || matrix.arch == 'x86_64' && steps.reuse_x86_64.outputs.source_sha || '' }}
           SOURCE_ARTIFACT_DIGEST: ${{ matrix.arch == 'aarch64' && steps.reuse.outputs.artifact_digest || matrix.arch == 'x86_64' && steps.reuse_x86_64.outputs.artifact_digest || '' }}
           TERMUX_PACKAGES_COMMIT: ${{ steps.tp.outputs.sha }}
@@ -1000,7 +1007,7 @@ jobs:
     # The Bionic preflight is intentionally skipped when a validated rootfs is
     # reused. Include an explicit status function so that skipped preflight does
     # not implicitly suppress this final smoke after the package build succeeds.
-    if: ${{ !cancelled() && needs.build.result == 'success' && !inputs.gate_only && (inputs.architecture == 'all' || inputs.architecture == 'x86_64') }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && !inputs.gate_only && (inputs.architecture == 'all' || inputs.architecture == 'x86_64' || github.event_name == 'push') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
