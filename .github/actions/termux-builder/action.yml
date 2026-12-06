@@ -284,6 +284,7 @@ runs:
       shell: bash
       env:
         ARCH: ${{ inputs.architecture }}
+        EXECUTION_PROFILE: ${{ inputs.execution-profile }}
       run: |
         set -uo pipefail
         ROOT=/data/data/com.termux/files/usr
@@ -308,9 +309,34 @@ runs:
         # build-package.sh will have: a root reported installed must be installed.
         while read -r pkg; do
           [ -n "$pkg" ] || continue
-          if run_termux "$ROOT/bin/dpkg" -s "$pkg" > /dev/null 2>&1; then
-          version=$(run_termux "$ROOT/bin/dpkg-query" -W -f='${Version}' "$pkg" 2>/dev/null || true)
-          printf 'OK    %s %s\n' "$pkg" "$version"
+          if [[ "$EXECUTION_PROFILE" == native && "$ARCH" == arm ]]; then
+            # On the native ARM32 runner, Bionic dpkg -s reports every package
+            # absent even though this action seeded its status database and the
+            # native-build apt shim reads those exact entries successfully.
+            # Validate that same database directly; the later executable/tool
+            # checks prove the extracted payload is present in the prefix.
+            version=$(/usr/bin/awk -v wanted="$pkg" '
+              BEGIN { RS=""; FS="\n" }
+              {
+                name=""; version=""; installed=0
+                for (i=1; i<=NF; i++) {
+                  if ($i == "Package: " wanted) name=wanted
+                  if ($i ~ /^Version: /) { version=$i; sub(/^Version: /, "", version) }
+                  if ($i == "Status: install ok installed") installed=1
+                }
+                if (name == wanted && installed) { found=1; print version; exit }
+              }
+              END { if (!found) exit 1 }
+            ' "$ROOT/var/lib/dpkg/status") || version=
+            if [ -n "$version" ]; then
+              printf 'OK    %s %s (seeded status database)\n' "$pkg" "$version"
+            else
+              printf 'FAIL  %s is not installed in the prefix status database\n' "$pkg"
+              fail=1
+            fi
+          elif run_termux "$ROOT/bin/dpkg" -s "$pkg" > /dev/null 2>&1; then
+            version=$(run_termux "$ROOT/bin/dpkg-query" -W -f='${Version}' "$pkg" 2>/dev/null || true)
+            printf 'OK    %s %s\n' "$pkg" "$version"
           else
             printf 'FAIL  %s is not installed in the prefix\n' "$pkg"
             fail=1
