@@ -1894,3 +1894,34 @@ Quedan pendientes el smoke completo del repositorio y la validación de los otro
   the matching rootfs from run `47551166627` and the reviewed
   termux-packages commit `f1a82df22a199347de0b505a9cfa1b664fa9b7a1` so its
   restored LLVM checkpoint can be verified and continued.
+
+## 2026-12-06 — ARMv7 loader trampoline mapping
+
+- The ARMv7 build in run [`47591727479`](https://github.com/Leonisaurov/julia-termux/actions/runs/47591727479)
+  passed the native rootfs, recipe and checkpoint-migration gates. The FIFO
+  jobserver fix also let LLVM and Julia's C/C++ objects build; the earlier
+  `duping jobs pipe: Bad file descriptor` did not recur. It reached the
+  `libjulia-internal.so` link at about 38 minutes, then failed on undefined
+  `jl_*` codegen symbols.
+- The link log and Julia 1.12.6 `cli/Makefile` identify the cause: Termux clang
+  sets `ARCH=armv7a`, while Julia provides the loader trampoline file as
+  `cli/trampolines/trampolines_arm.S`. The unmodified Makefile therefore left
+  out `cli/loader_trampolines.o`, so `libjulia.so` had no loader stubs for the
+  codegen symbols imported by `libjulia-internal.so`.
+- Added `cli-loader-armv7a-trampolines.patch`. It preserves the target `ARCH`
+  for the ABI and maps only the loader source selector (`armv7a`/`armv7l` to
+  `arm`). The ARM checkpoint migration applies this patch and discards any
+  stale loader trampoline objects so `make -c` rebuilds the object and relinks
+  `libjulia.so`.
+- Extended `scripts/rehearse-recipe.sh` to query Julia's patched `cli/Makefile`
+  with the configured `Make.inc`; the gate now checks that the matching source
+  and `loader_trampolines.o` are actually selected. A red/green Make probe
+  against the pinned source, with the existing Termux CLI patch applied first,
+  reproduced the omitted object before the fix and selected
+  `trampolines_arm.S` after it. Workflow lint, the four-ABI configuration gate,
+  shell syntax and whitespace checks pass locally.
+- This makes the ARMv7 package patch count 34. Next: run the native ARM no-
+  compile gate, then resume from the saved LLVM checkpoint using rootfs run
+  `47551166627` and termux-packages commit
+  `f1a82df22a199347de0b505a9cfa1b664fa9b7a1`. ARMv7 remains experimental until
+  the executable package and C↔Julia softfp smoke pass.

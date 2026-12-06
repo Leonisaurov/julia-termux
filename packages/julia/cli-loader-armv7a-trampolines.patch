@@ -1,0 +1,22 @@
+# Termux ARMv7 clang reports ARCH=armv7a, while Julia names the loader source trampolines_arm.S.
+# Map only the loader source selector; preserve ARCH for the target ABI.
+--- a/cli/Makefile
++++ b/cli/Makefile
+@@ -53,0 +54,5 @@
++LOADER_TRAMPOLINE_ARCH := $(ARCH)
++ifneq (,$(filter armv7a armv7l,$(ARCH)))
++LOADER_TRAMPOLINE_ARCH := arm
++endif
++
+@@ -55 +60 @@
+-ifneq (,$(wildcard $(SRCDIR)/trampolines/trampolines_$(ARCH).S))
++ifneq (,$(wildcard $(SRCDIR)/trampolines/trampolines_$(LOADER_TRAMPOLINE_ARCH).S))
+@@ -72 +77 @@
+-$(BUILDDIR)/loader_trampolines.o : $(SRCDIR)/trampolines/trampolines_$(ARCH).S $(HEADERS) $(SRCDIR)/trampolines/common.h
++$(BUILDDIR)/loader_trampolines.o : $(SRCDIR)/trampolines/trampolines_$(LOADER_TRAMPOLINE_ARCH).S $(HEADERS) $(SRCDIR)/trampolines/common.h
+@@ -74 +79 @@
+-$(BUILDDIR)/loader_trampolines.dbg.obj : $(SRCDIR)/trampolines/trampolines_$(ARCH).S $(HEADERS) $(SRCDIR)/trampolines/common.h
++$(BUILDDIR)/loader_trampolines.dbg.obj : $(SRCDIR)/trampolines/trampolines_$(LOADER_TRAMPOLINE_ARCH).S $(HEADERS) $(SRCDIR)/trampolines/common.h
+@@ -78 +83 @@
+-dump-trampolines: $(SRCDIR)/trampolines/trampolines_$(ARCH).S
++dump-trampolines: $(SRCDIR)/trampolines/trampolines_$(LOADER_TRAMPOLINE_ARCH).S

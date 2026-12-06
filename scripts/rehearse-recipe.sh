@@ -364,6 +364,53 @@ else
 	fi
 fi
 
+# ---- Julia CLI loader must select a trampoline for the configured target ----
+# The Android ARMv7 compiler identifies itself as armv7a, but Julia 1.12.6
+# names the loader source trampolines_arm.S. Query the patched cli/Makefile with
+# the real Make.inc values so the source file and linker prerequisite cannot
+# silently disappear on an ABI that supports dynamic linking.
+echo
+echo "===== Julia loader trampoline architecture ====="
+loader_fail=0
+configured_arch=$(printf '%s\n' "$parse_out" | awk '
+	match($0, /ARCH=[^ "]+/) { print substr($0, RSTART + 5, RLENGTH - 5); exit }
+')
+if [ "$inc_fail" -gt 0 ]; then
+	echo "SKIP  no valid Make.inc configuration to probe"
+elif [ ! -f "$SRCDIR/cli/Makefile" ] || [ ! -f "$SRCDIR/deps/llvm-ver.make" ]; then
+	echo "FAIL  Julia CLI Makefile or deps/llvm-ver.make is absent"
+	loader_fail=1
+else
+	case "$configured_arch" in
+		aarch64|x86_64|i686) expected_loader_arch=$configured_arch ;;
+		armv7a|armv7l|arm) expected_loader_arch=arm ;;
+		*) expected_loader_arch= ;;
+	esac
+	probe="$WORK/loader-trampoline-probe.mk"
+	{
+		printf 'include %s/cli/Makefile\n' "$SRCDIR"
+		cat <<'EOF'
+.PHONY: rehearse-loader-trampolines
+rehearse-loader-trampolines:
+	@echo "ARCH=$(ARCH) LOADER_TRAMPOLINE_ARCH=$(LOADER_TRAMPOLINE_ARCH) LIB_OBJS=$(LIB_OBJS) SOURCE=$(SRCDIR)/trampolines/trampolines_$(LOADER_TRAMPOLINE_ARCH).S"
+EOF
+	} > "$probe"
+	loader_out=$(cd "$SRCDIR" && make -s -f "$probe" rehearse-loader-trampolines 2>&1)
+	loader_rc=$?
+	printf '%s\n' "$loader_out" | tail -8 | sed 's/^/   /'
+	if [ "$loader_rc" -eq 0 ] && [ -n "$expected_loader_arch" ] && \
+		[[ "$loader_out" == *"ARCH=$configured_arch LOADER_TRAMPOLINE_ARCH=$expected_loader_arch"* ]] && \
+		[[ "$loader_out" == *"loader_trampolines.o"* ]] && \
+		[[ "$loader_out" == *"/trampolines_$expected_loader_arch.S"* ]] && \
+		[ -s "$SRCDIR/cli/trampolines/trampolines_$expected_loader_arch.S" ]; then
+		printf 'OK    Julia CLI ARCH=%s selects trampolines_%s.S\n' "$configured_arch" "$expected_loader_arch"
+	else
+		printf 'FAIL  Julia CLI ARCH=%s selected no valid loader trampoline (expected %s; rc=%s)\n' \
+			"${configured_arch:-missing}" "${expected_loader_arch:-unsupported}" "$loader_rc"
+		loader_fail=1
+	fi
+fi
+
 # ---- the ARCH passed to libblastrampoline must name one of its implementations ----
 # Julia calls the ARMv7 compiler triple armv7a; libblastrampoline calls that
 # implementation arm. The dependency Makefile must translate the actual ARCH
@@ -372,9 +419,6 @@ fi
 echo
 echo "===== libblastrampoline architecture mapping ====="
 lbt_fail=0
-configured_arch=$(printf '%s\n' "$parse_out" | awk '
-	match($0, /ARCH=[^ "]+/) { print substr($0, RSTART + 5, RLENGTH - 5); exit }
-')
 case "$configured_arch" in
 	aarch64|x86_64|i686) expected_lbt_arch=$configured_arch ;;
 	armv7a|arm) expected_lbt_arch=arm ;;
@@ -903,15 +947,15 @@ done
 
 echo
 echo "===== summary ====="
-printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s llvm_patch=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
-	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$llvm_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
+printf 'patches_applied=%s patch_failures=%s endian=%s goals=%s pipes=%s pre_rc=%s conf_rc=%s make_user=%s make_inc_parse=%s loader_arch=%s lbt_arch=%s lbt_pic=%s dep_failures=%s deps_patch_misses=%s dep_patch_failures=%s llvm_patch=%s resolution=%s triplet=%s sonames=%s repo_failures=%s\n' \
+	"$applied_count" "$patch_fail" "$endian_fail" "$goal_fail" "$pipe_fail" "$PRE_RC" "$CONF_RC" "$make_user_fail" "$inc_fail" "$loader_fail" "$lbt_fail" "$lbt_pic_fail" "$dep_fail" "$ext_fail" "$dep_patch_fail" "$llvm_patch_fail" "$lib_fail" "$triplet_fail" "$soname_fail" "$repo_fail"
 if [ "$patch_fail" -gt 0 ] || [ "$endian_fail" -gt 0 ] || [ "$goal_fail" -gt 0 ] || [ "$pipe_fail" -gt 0 ] || [ "$PRE_RC" != 0 ] || [ "$CONF_RC" != 0 ] \
-	|| [ "$make_user_fail" -gt 0 ] || [ "$inc_fail" -gt 0 ] || [ "$dep_fail" -gt 0 ] \
+	|| [ "$make_user_fail" -gt 0 ] || [ "$inc_fail" -gt 0 ] || [ "$loader_fail" -gt 0 ] || [ "$dep_fail" -gt 0 ] \
 	|| [ "$lbt_fail" -gt 0 ] || [ "$lbt_pic_fail" -gt 0 ] \
 	|| [ "$ext_fail" -gt 0 ] || [ "$dep_patch_fail" -gt 0 ] || [ "$llvm_patch_fail" -gt 0 ] || [ "$lib_fail" -gt 0 ] \
 	|| [ "$triplet_fail" -gt 0 ] || [ "$soname_fail" -gt 0 ] || [ "$repo_fail" -gt 0 ]; then
 	echo "GATE: FAIL — fix the recipe before launching any build"
 	exit 5
 fi
-echo "GATE: PASS (every package and bundled-dependency patch applies, including the pinned LLVM rtdyld patch; endianness settles little-endian; recipe goals need no network downloads; configure produces a valid Make.user; the architecture-specific libblastrampoline checks pass; system dependencies and sonames resolve)"
+echo "GATE: PASS (every package and bundled-dependency patch applies, including the pinned LLVM rtdyld patch; endianness settles little-endian; recipe goals need no network downloads; configure produces a valid Make.user; Julia's loader trampoline and libblastrampoline architecture checks pass; system dependencies and sonames resolve)"
 exit 0
